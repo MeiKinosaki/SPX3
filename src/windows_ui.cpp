@@ -29,7 +29,7 @@ enum Command : UINT {
     CMD_IO_SETTINGS, CMD_SYSTEM_SETTINGS, CMD_GRAPHICS_SETTINGS, CMD_INPUT_SETTINGS,
     CMD_GUI_SETTINGS, CMD_SHORTCUTS, CMD_USERS = 2070, CMD_SAVES, CMD_TROPHIES,
     CMD_SAVESTATES, CMD_PATCHES, CMD_CHEATS, CMD_LOG_VIEWER = 2090,
-    CMD_MEMORY_VIEWER, CMD_REFRESH, CMD_LIST_VIEW, CMD_GRID_VIEW, CMD_TOGGLE_FAVORITE, CMD_FILTER_ALL, CMD_FILTER_FAVORITES, CMD_ABOUT
+    CMD_MEMORY_VIEWER, CMD_REFRESH, CMD_LIST_VIEW, CMD_GRID_VIEW, CMD_TOGGLE_FAVORITE, CMD_FILTER_ALL, CMD_FILTER_FAVORITES, CMD_ABOUT, CMD_GAME_PROPERTIES
 };
 
 HWND g_main = nullptr, g_list = nullptr, g_status = nullptr, g_search = nullptr;
@@ -156,6 +156,30 @@ void RefreshLibrary() {
     status += L" item(ns) detectado(s). Execução de jogos ainda não implementada.";
     SetStatus(status.c_str());
 }
+void ShowSelectedGameProperties() {
+    const int selected = ListView_GetNextItem(g_list, -1, LVNI_SELECTED);
+    if (selected < 0 || static_cast<size_t>(selected) >= g_game_paths.size()) {
+        MessageBoxW(g_main, L"Selecione um jogo na biblioteca.", L"SPX3 - Propriedades", MB_OK | MB_ICONINFORMATION);
+        return;
+    }
+    const std::wstring path = g_game_paths[static_cast<size_t>(selected)];
+    const DWORD attr = GetFileAttributesW(path.c_str());
+    const bool folder = attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_DIRECTORY);
+    const GameMetadata meta = folder ? ReadParamSfo(path) : GameMetadata{};
+    const std::wstring filename = path.substr(path.find_last_of(L"\\/") == std::wstring::npos ? 0 : path.find_last_of(L"\\/") + 1);
+    const std::wstring type = folder ? L"Pasta de jogo" :
+        (filename.size() >= 4 && _wcsicmp(filename.c_str() + filename.size() - 4, L".iso") == 0 ? L"Imagem ISO" : L"Pacote PKG");
+    std::wstring details = L"Nome: " + (meta.title.empty() ? filename : meta.title);
+    details += L"\nSerial: " + (meta.serial.empty() ? L"Indisponível" : meta.serial);
+    details += L"\nCategoria: " + (meta.category.empty() ? L"Indisponível" : meta.category);
+    details += L"\nVersão: " + (meta.appVersion.empty() ? L"Indisponível" : meta.appVersion);
+    details += L"\nContent ID: " + (meta.contentId.empty() ? L"Indisponível" : meta.contentId);
+    details += L"\nTipo: " + type;
+    details += L"\nFavorito: " + std::wstring(IsFavorite(path) ? L"Sim" : L"Não");
+    details += L"\nCaminho: " + path;
+    details += L"\n\nEstado: detectado; inicialização ainda não implementada.";
+    MessageBoxW(g_main, details.c_str(), L"SPX3 - Propriedades do jogo", MB_OK | MB_ICONINFORMATION);
+}
 void AddGameFolder() {
     BROWSEINFOW browse{};
     browse.hwndOwner = g_main;
@@ -229,6 +253,7 @@ HMENU MakeMenuBar() {
     AddMenuItem(view, CMD_LIST_VIEW, L"Visualização em lista");
     AddMenuItem(view, CMD_GRID_VIEW, L"Visualização em grade");
     AddMenuItem(view, CMD_REFRESH, L"Atualizar biblioteca");
+    AddMenuItem(view, CMD_GAME_PROPERTIES, L"Propriedades do jogo selecionado...");
     AddMenuItem(view, CMD_TOGGLE_FAVORITE, L"Alternar favorito do item selecionado");
     AddMenuItem(view, CMD_FILTER_ALL, L"Mostrar todos os jogos");
     AddMenuItem(view, CMD_FILTER_FAVORITES, L"Mostrar somente favoritos");
@@ -270,6 +295,7 @@ void HandleCommand(UINT id) {
     case CMD_PATCHES: case CMD_CHEATS: NotReady(L"Gerenciador"); break;
     case CMD_LOG_VIEWER: case CMD_MEMORY_VIEWER: NotReady(L"Ferramenta de diagnóstico"); break;
     case CMD_REFRESH: RefreshLibrary(); break;
+    case CMD_GAME_PROPERTIES: ShowSelectedGameProperties(); break;
     case CMD_LIST_VIEW: case CMD_GRID_VIEW: NotReady(L"Modos de visualização"); break;
     case CMD_FILTER_ALL:
         g_library_filter = 0;
