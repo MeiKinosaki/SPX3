@@ -103,5 +103,50 @@ int main() {
     udfProbe[anchor + 4] ^= 0xFF;
     const auto badAnchor = spx3::InspectPs3Iso(udfProbe, udfProbe.size());
     if (badAnchor.filesystem != spx3::Ps3IsoFilesystem::Unknown) return EXIT_FAILURE;
+    // Synthetic ISO9660 tree: /PS3_GAME/PARAM.SFO.
+    std::vector<unsigned char> disc(21 * spx3::kPs3IsoSectorSize, 0);
+    const size_t pvd = 16 * spx3::kPs3IsoSectorSize;
+    disc[pvd] = 1;
+    disc[pvd + 1] = 'C'; disc[pvd + 2] = 'D'; disc[pvd + 3] = '0';
+    disc[pvd + 4] = '0'; disc[pvd + 5] = '1'; disc[pvd + 6] = 1;
+    auto putIsoRecord = [&disc](size_t at, uint32_t lba, uint32_t size,
+                                unsigned char flags, const std::string& name) -> size_t {
+        const size_t length = 33 + name.size();
+        disc[at] = static_cast<unsigned char>(length);
+        disc[at + 2] = static_cast<unsigned char>(lba & 0xff);
+        disc[at + 3] = static_cast<unsigned char>((lba >> 8) & 0xff);
+        disc[at + 4] = static_cast<unsigned char>((lba >> 16) & 0xff);
+        disc[at + 5] = static_cast<unsigned char>((lba >> 24) & 0xff);
+        disc[at + 10] = static_cast<unsigned char>(size & 0xff);
+        disc[at + 11] = static_cast<unsigned char>((size >> 8) & 0xff);
+        disc[at + 12] = static_cast<unsigned char>((size >> 16) & 0xff);
+        disc[at + 13] = static_cast<unsigned char>((size >> 24) & 0xff);
+        disc[at + 25] = flags;
+        disc[at + 32] = static_cast<unsigned char>(name.size());
+        for (size_t i = 0; i < name.size(); ++i) disc[at + 33 + i] = static_cast<unsigned char>(name[i]);
+        return length;
+    };
+    putIsoRecord(pvd + 156, 18, spx3::kPs3IsoSectorSize, 2, std::string(1, '\0'));
+    size_t rootAt = 18 * spx3::kPs3IsoSectorSize;
+    rootAt += putIsoRecord(rootAt, 18, spx3::kPs3IsoSectorSize, 2, std::string(1, '\0'));
+    rootAt += putIsoRecord(rootAt, 18, spx3::kPs3IsoSectorSize, 2, std::string(1, '\1'));
+    putIsoRecord(rootAt, 19, spx3::kPs3IsoSectorSize, 2, "PS3_GAME");
+    size_t gameAt = 19 * spx3::kPs3IsoSectorSize;
+    gameAt += putIsoRecord(gameAt, 19, spx3::kPs3IsoSectorSize, 2, std::string(1, '\0'));
+    gameAt += putIsoRecord(gameAt, 18, spx3::kPs3IsoSectorSize, 2, std::string(1, '\1'));
+    putIsoRecord(gameAt, 20, 64, 0, "PARAM.SFO");
+    spx3::IsoFileEntry sfoEntry;
+    const bool foundSfo = spx3::FindPs3ParamSfoInIso(
+        [&disc](uint64_t offset, size_t size, std::vector<unsigned char>& out) {
+            if (offset > disc.size() || size > disc.size() - static_cast<size_t>(offset)) return false;
+            out.assign(disc.begin() + static_cast<size_t>(offset),
+                       disc.begin() + static_cast<size_t>(offset) + size);
+            return true;
+        }, disc.size(), sfoEntry);
+    if (!foundSfo || sfoEntry.extent_lba != 20 || sfoEntry.size != 64 || sfoEntry.directory)
+        return EXIT_FAILURE;
+    auto brokenRead = spx3::FindPs3ParamSfoInIso(
+        [](uint64_t, size_t, std::vector<unsigned char>&) { return false; }, disc.size(), sfoEntry);
+    if (brokenRead) return EXIT_FAILURE;
     return EXIT_SUCCESS;
 }
