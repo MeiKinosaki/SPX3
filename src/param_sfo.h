@@ -9,6 +9,9 @@ namespace spx3 {
 struct ParamSfoMetadata {
     std::string title;
     std::string title_id;
+    std::string app_version;
+    std::string content_id;
+    std::string category;
 };
 
 inline bool ReadU16(const std::vector<unsigned char>& bytes, size_t offset, uint16_t& value) {
@@ -55,6 +58,9 @@ inline ParamSfoMetadata ParseParamSfo(const std::vector<unsigned char>& bytes) {
         const std::string value(bytes.begin() + value_pos, bytes.begin() + value_end);
         if (key == "TITLE") result.title = value;
         else if (key == "TITLE_ID") result.title_id = value;
+        else if (key == "APP_VER") result.app_version = value;
+        else if (key == "CONTENT_ID") result.content_id = value;
+        else if (key == "CATEGORY") result.category = value;
     }
     return result;
 }
