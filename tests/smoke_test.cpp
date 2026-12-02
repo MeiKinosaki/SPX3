@@ -22,7 +22,7 @@ std::vector<unsigned char> MakeFixture() {
     for (const auto& key : keys) {
         key_offsets.push_back(static_cast<uint16_t>(key_bytes.size()));
         key_bytes += key;
-        key_bytes.push_back('\\0');
+        key_bytes.push_back('\0');
     }
     const size_t data_table = key_table + key_bytes.size();
     std::vector<uint32_t> data_offsets;
