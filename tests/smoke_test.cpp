@@ -1,6 +1,7 @@
 #include "param_sfo.h"
 #include "ps3_iso.h"
 #include "ps3_iso_metadata.h"
+#include <algorithm>
 #include <cstdlib>
 #include <string>
 #include <vector>
@@ -156,7 +157,7 @@ int main() {
     const size_t sfoOffset = 20 * spx3::kPs3IsoSectorSize;
     std::copy(sfoFixture.begin(), sfoFixture.end(), disc.begin() + sfoOffset);
     // Update the ISO directory record with the exact SFO length.
-    const size_t sfoRecord = gameAt + 2 * 34;
+    const size_t sfoRecord = gameAt;
     disc[sfoRecord + 10] = static_cast<unsigned char>(sfoFixture.size() & 0xff);
     disc[sfoRecord + 11] = static_cast<unsigned char>((sfoFixture.size() >> 8) & 0xff);
     disc[sfoRecord + 12] = static_cast<unsigned char>((sfoFixture.size() >> 16) & 0xff);
