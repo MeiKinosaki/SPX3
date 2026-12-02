@@ -1,0 +1,25 @@
+name: Windows build
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -S . -B build -A x64 -DSPX3_BUILD_TESTS=ON
+      - name: Build Release
+        run: cmake --build build --config Release --parallel
+      - name: Run tests
+        run: ctest --test-dir build -C Release --output-on-failure
+      - name: Upload executable
+        uses: actions/upload-artifact@v4
+        with:
+          name: SPX3-Windows-x64
+          path: build/Release/spx3.exe
