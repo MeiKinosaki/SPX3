@@ -52,6 +52,7 @@ std::vector<std::wstring> g_game_paths;
 int g_library_filter = 0;
 bool g_grid_view = false;
 IWICImagingFactory* g_wic_factory = nullptr;
+bool g_com_initialized = false;
 HIMAGELIST g_cover_images = nullptr;
 constexpr int kCoverWidth = 128;
 constexpr int kCoverHeight = 176;
@@ -135,19 +136,31 @@ HBITMAP LoadCoverBitmap(const std::wstring& path) {
     if (!g_wic_factory) return nullptr;
     IWICBitmapDecoder* decoder = nullptr;
     IWICBitmapFrameDecode* frame = nullptr;
+    IWICBitmapScaler* scaler = nullptr;
     IWICFormatConverter* converter = nullptr;
     HRESULT hr = g_wic_factory->CreateDecoderFromFilename(path.c_str(), nullptr,
         GENERIC_READ, WICDecodeMetadataCacheOnLoad, &decoder);
     if (FAILED(hr)) return nullptr;
     hr = decoder->GetFrame(0, &frame);
-    if (SUCCEEDED(hr)) hr = g_wic_factory->CreateFormatConverter(&converter);
-    if (SUCCEEDED(hr)) hr = converter->Initialize(frame, GUID_WICPixelFormat32bppBGRA,
-        WICBitmapDitherTypeNone, nullptr, 0.0, WICBitmapPaletteTypeCustom);
+    UINT sourceWidth = 0, sourceHeight = 0;
+    if (SUCCEEDED(hr)) hr = frame->GetSize(&sourceWidth, &sourceHeight);
+    if (SUCCEEDED(hr) && (sourceWidth == 0 || sourceHeight == 0 ||
+        sourceWidth > 32768 || sourceHeight > 32768)) hr = E_INVALIDARG;
     UINT width = 0, height = 0;
-    if (SUCCEEDED(hr)) hr = converter->GetSize(&width, &height);
-    if (FAILED(hr) || width == 0 || height == 0 || width > 8192 || height > 8192 ||
-        static_cast<unsigned long long>(width) * height > 16000000ULL) {
+    if (SUCCEEDED(hr)) {
+        const double scale = std::min(static_cast<double>(kCoverWidth) / sourceWidth,
+            static_cast<double>(kCoverHeight) / sourceHeight);
+        width = std::max(1U, static_cast<UINT>(sourceWidth * scale));
+        height = std::max(1U, static_cast<UINT>(sourceHeight * scale));
+        hr = g_wic_factory->CreateBitmapScaler(&scaler);
+    }
+    if (SUCCEEDED(hr)) hr = scaler->Initialize(frame, width, height, WICBitmapInterpolationModeFant);
+    if (SUCCEEDED(hr)) hr = g_wic_factory->CreateFormatConverter(&converter);
+    if (SUCCEEDED(hr)) hr = converter->Initialize(scaler, GUID_WICPixelFormat32bppBGRA,
+        WICBitmapDitherTypeNone, nullptr, 0.0, WICBitmapPaletteTypeCustom);
+    if (FAILED(hr)) {
         if (converter) converter->Release();
+        if (scaler) scaler->Release();
         if (frame) frame->Release();
         decoder->Release();
         return nullptr;
@@ -187,6 +200,7 @@ HBITMAP LoadCoverBitmap(const std::wstring& path) {
         }
     }
     converter->Release();
+    scaler->Release();
     frame->Release();
     decoder->Release();
     return result;
@@ -493,9 +507,11 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         LoadSettings();
         g_cover_images = ImageList_Create(kCoverWidth, kCoverHeight, ILC_COLOR32, 8, 8);
         if (g_cover_images) ListView_SetImageList(g_list, g_cover_images, LVSIL_NORMAL);
-        if (SUCCEEDED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
-            IID_PPV_ARGS(&g_wic_factory)))) {
-            // WIC is provided by Windows; the factory is reused for library cover decoding.
+        const HRESULT comResult = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+        g_com_initialized = SUCCEEDED(comResult);
+        if (g_com_initialized) {
+            CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
+                IID_PPV_ARGS(&g_wic_factory));
         }
         g_status = CreateWindowExW(0, STATUSCLASSNAMEW, L"SPX3 v0.1b | Emulador ainda não executa jogos",
             WS_CHILD | WS_VISIBLE | SBARS_SIZEGRIP, 0, 0, 0, 0, hwnd,
@@ -529,6 +545,7 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     case WM_DESTROY:
         if (g_cover_images) { ImageList_Destroy(g_cover_images); g_cover_images = nullptr; }
         if (g_wic_factory) { g_wic_factory->Release(); g_wic_factory = nullptr; }
+        if (g_com_initialized) { CoUninitialize(); g_com_initialized = false; }
         PostQuitMessage(0); return 0;
     }
     return DefWindowProcW(hwnd, msg, wParam, lParam);
