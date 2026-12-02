@@ -213,8 +213,6 @@ HBITMAP LoadCoverBitmap(const std::wstring& path) {
     decoder->Release();
     return result;
 }
-void RefreshLibrary();
-
 bool DownloadCoverForSelectedGame() {
     if (g_cover_download_busy.load()) {
         SetStatus(L"Um download de capa já está em andamento.");
@@ -228,7 +226,7 @@ bool DownloadCoverForSelectedGame() {
     wchar_t serialBuffer[128]{};
     ListView_GetItemText(g_list, selected, 2, serialBuffer, 128);
     const std::wstring serial = serialBuffer;
-    if (serial.empty() || serial.find(L"-") == std::wstring::npos) {
+    if (serial.size() < 4 || serial.find(L"-") == std::wstring::npos) {
         SetStatus(L"O item selecionado não possui Title ID válido.");
         return false;
     }
@@ -237,19 +235,24 @@ bool DownloadCoverForSelectedGame() {
         return false;
     }
     if (g_cover_download_thread.joinable()) g_cover_download_thread.join();
+
     const std::wstring coverDir = g_game_folder + L"\\covers";
     CreateDirectoryW(coverDir.c_str(), nullptr);
     g_cover_download_final = coverDir + L"\\" + serial + L".jpg";
     g_cover_download_temp = g_cover_download_final + L".download";
     const std::wstring tempPath = g_cover_download_temp;
-    std::vector<std::wstring> regions;
-        const wchar_t regionCode = serial.empty() ? L'?' : serial[2];
-        switch (regionCode) {
-        case L'A': regions.push_back(L"ZH"); break;
-        case L'E': regions.push_back(L"EN"); break;
-        case L'H': case L'U': regions.push_back(L"US"); break;
-        case L'J': regions.push_back(L"JA"); break;
-        case L'K': regions.push_back(L"KO"); break;
+    const HWND target = g_main;
+    g_cover_download_busy.store(true);
+    SetStatus(L"Baixando capa em segundo plano...");
+
+    g_cover_download_thread = std::thread([target, tempPath, serial]() {
+        std::vector<std::wstring> regions;
+        switch (serial[2]) {
+        case L'A': regions.emplace_back(L"ZH"); break;
+        case L'E': regions.emplace_back(L"EN"); break;
+        case L'H': case L'U': regions.emplace_back(L"US"); break;
+        case L'J': regions.emplace_back(L"JA"); break;
+        case L'K': regions.emplace_back(L"KO"); break;
         default: break;
         }
         const wchar_t* fallbacks[] = { L"EN", L"US", L"JA" };
@@ -257,6 +260,7 @@ bool DownloadCoverForSelectedGame() {
             if (std::find(regions.begin(), regions.end(), region) == regions.end())
                 regions.emplace_back(region);
         }
+
         bool ok = false;
         std::vector<BYTE> bytes;
         for (const auto& region : regions) {
@@ -266,7 +270,7 @@ bool DownloadCoverForSelectedGame() {
             if (!session) continue;
             WinHttpSetTimeouts(session, 2000, 2000, 2500, 2500);
             HINTERNET connection = WinHttpConnect(session, L"art.gametdb.com", INTERNET_DEFAULT_HTTPS_PORT, 0);
-            HINTERNET request = connection ? WinHttpOpenRequest(session ? connection : nullptr, L"GET", urlPath.c_str(),
+            HINTERNET request = connection ? WinHttpOpenRequest(connection, L"GET", urlPath.c_str(),
                 nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE) : nullptr;
             bool responseOk = request && WinHttpSendRequest(request, WINHTTP_NO_ADDITIONAL_HEADERS, 0,
                 WINHTTP_NO_REQUEST_DATA, 0, 0, 0) && WinHttpReceiveResponse(request, nullptr);
@@ -289,7 +293,8 @@ bool DownloadCoverForSelectedGame() {
             if (request) WinHttpCloseHandle(request);
             if (connection) WinHttpCloseHandle(connection);
             WinHttpCloseHandle(session);
-            if (responseOk && candidate.size() > 3 && candidate[0] == 0xFF && candidate[1] == 0xD8 && candidate[2] == 0xFF) {
+            if (responseOk && candidate.size() > 3 && candidate[0] == 0xFF &&
+                candidate[1] == 0xD8 && candidate[2] == 0xFF) {
                 bytes = std::move(candidate);
                 ok = true;
                 break;
@@ -657,7 +662,7 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         }
         if (ok) ok = MoveFileExW(g_cover_download_temp.c_str(), g_cover_download_final.c_str(), MOVEFILE_REPLACE_EXISTING) != FALSE;
         if (!ok) DeleteFileW(g_cover_download_temp.c_str());
-        if (ok) { RefreshLibrary(); SetStatus(L"Capa baixada e validada; armazenada no cache local."); }
+        if (ok) { PostMessageW(hwnd, WM_COMMAND, CMD_REFRESH, 0); SetStatus(L"Capa baixada e validada; armazenada no cache local."); }
         else SetStatus(L"Download indisponível, capa não encontrada ou imagem inválida.");
         return 0;
     }
