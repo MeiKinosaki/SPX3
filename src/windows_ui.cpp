@@ -107,10 +107,17 @@ void SaveGameFolder() {
 bool IsPS3GameFolder(const std::wstring& folder) {
     const std::wstring gameDir = folder + L"\\PS3_GAME";
     const std::wstring discFile = folder + L"\\PS3_DISC.SFB";
+    const std::wstring directSfo = folder + L"\\PARAM.SFO";
     const DWORD gameAttr = GetFileAttributesW(gameDir.c_str());
     const DWORD discAttr = GetFileAttributesW(discFile.c_str());
+    const DWORD directAttr = GetFileAttributesW(directSfo.c_str());
+    const size_t slash = folder.find_last_of(L"\\/");
+    const std::wstring leaf = folder.substr(slash == std::wstring::npos ? 0 : slash + 1);
+    const bool directGameDirectory = _wcsicmp(leaf.c_str(), L"PS3_GAME") == 0 &&
+        directAttr != INVALID_FILE_ATTRIBUTES && !(directAttr & FILE_ATTRIBUTE_DIRECTORY);
     return (gameAttr != INVALID_FILE_ATTRIBUTES && (gameAttr & FILE_ATTRIBUTE_DIRECTORY)) ||
-           (discAttr != INVALID_FILE_ATTRIBUTES && !(discAttr & FILE_ATTRIBUTE_DIRECTORY));
+           (discAttr != INVALID_FILE_ATTRIBUTES && !(discAttr & FILE_ATTRIBUTE_DIRECTORY)) ||
+           directGameDirectory;
 }
 
 struct GameMetadata { std::wstring title; std::wstring serial; std::wstring appVersion; std::wstring contentId; std::wstring category; };
@@ -124,7 +131,11 @@ std::wstring Utf8ToWide(const std::string& value) {
 }
 GameMetadata ReadParamSfo(const std::wstring& gameFolder) {
     GameMetadata meta;
-    const std::wstring file = gameFolder + L"\\PS3_GAME\\PARAM.SFO";
+    const size_t slash = gameFolder.find_last_of(L"\\/");
+    const std::wstring leaf = gameFolder.substr(slash == std::wstring::npos ? 0 : slash + 1);
+    const std::wstring file = _wcsicmp(leaf.c_str(), L"PS3_GAME") == 0
+        ? gameFolder + L"\\PARAM.SFO"
+        : gameFolder + L"\\PS3_GAME\\PARAM.SFO";
     std::ifstream in(file, std::ios::binary);
     if (!in) return meta;
     std::vector<unsigned char> bytes((std::istreambuf_iterator<char>(in)), {});
@@ -324,9 +335,17 @@ int FindCoverImage(const std::wstring& gamePath, const std::wstring& serial) {
         candidates.push_back(coverDir + base + ext);
     }
     const DWORD attr = GetFileAttributesW(gamePath.c_str());
-    if (attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_DIRECTORY))
-        candidates.push_back(gamePath + L"\\PS3_GAME\\ICON0.PNG");
-    candidates.push_back(gamePath + L"\\PS3_GAME\\ICON0.BMP");
+    if (attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_DIRECTORY)) {
+        const size_t slash = gamePath.find_last_of(L"\\/");
+        const std::wstring leaf = gamePath.substr(slash == std::wstring::npos ? 0 : slash + 1);
+        if (_wcsicmp(leaf.c_str(), L"PS3_GAME") == 0) {
+            candidates.push_back(gamePath + L"\\ICON0.PNG");
+            candidates.push_back(gamePath + L"\\ICON0.BMP");
+        } else {
+            candidates.push_back(gamePath + L"\\PS3_GAME\\ICON0.PNG");
+            candidates.push_back(gamePath + L"\\PS3_GAME\\ICON0.BMP");
+        }
+    }
     for (const auto& candidate : candidates) {
         HBITMAP bitmap = LoadCoverBitmap(candidate);
         if (!bitmap) continue;
