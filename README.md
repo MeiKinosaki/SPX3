@@ -11,15 +11,27 @@ Independent, experimental PlayStation 3 emulator project for Windows.
 
 > **Status:** early development scaffold. This repository does not yet emulate commercial PS3 games. CPU, SPU, RSX, firmware, system software, and game compatibility remain to be implemented and validated.
 
-## Build
-Requirements: CMake 3.20+ and a C++17 compiler.
+## Current Windows interface
+The initial native Win32 GUI is being developed with an RPCS3-inspired organization, without copying RPCS3 branding or claiming feature parity:
+- File: open game/image, add a game folder, install package/firmware menu entries
+- Emulation: start, pause, stop, restart menu entries
+- Configuration: CPU/PPU/SPU, GPU/RSX, graphics, audio, I/O, system, controls, GUI, shortcuts
+- Manage: users, saved data, trophies, save states, patches, cheats
+- Utilities: log and memory viewer menu entries
+- View: list/grid and refresh menu entries
+
+Most emulator actions and settings are currently placeholders. A selected game file is not yet bootable. The game library, metadata, cover retrieval, settings persistence, save management, and emulator backends still need implementation.
+
+## Build on Windows
+Requirements: CMake 3.20+ and Visual Studio 2022 C++ workload.
 
 ```powershell
-cmake -S . -B build -A x64
+cmake -S . -B build -A x64 -DSPX3_BUILD_TESTS=ON
 cmake --build build --config Release
+ctest --test-dir build -C Release --output-on-failure
 ```
 
-The initial executable is a project/status stub, not a functioning PS3 emulator.
+GitHub Actions workflow: `.github/workflows/windows-ci.yml`. It builds Windows x64, runs the smoke test, and packages the current executable as a ZIP artifact. A successful workflow run is required before calling the build validated.
 
 ## Planned subsystems
 - Cell Broadband Engine: PPU and SPU
