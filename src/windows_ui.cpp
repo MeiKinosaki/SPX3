@@ -241,44 +241,64 @@ bool DownloadCoverForSelectedGame() {
     g_cover_download_final = coverDir + L"\\" + serial + L".jpg";
     g_cover_download_temp = g_cover_download_final + L".download";
     const std::wstring tempPath = g_cover_download_temp;
-    const std::wstring urlPath = L"/ps3/cover/US/" + serial + L".jpg";
-    const HWND target = g_main;
-    g_cover_download_busy.store(true);
-    SetStatus(L"Baixando capa em segundo plano...");
-    g_cover_download_thread = std::thread([target, tempPath, urlPath]() {
-        HINTERNET session = WinHttpOpen(L"SPX3/0.1", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
-            WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
-        bool ok = session != nullptr;
-        if (session) WinHttpSetTimeouts(session, 4000, 4000, 5000, 5000);
-        HINTERNET connection = ok ? WinHttpConnect(session, L"art.gametdb.com", INTERNET_DEFAULT_HTTPS_PORT, 0) : nullptr;
-        HINTERNET request = connection ? WinHttpOpenRequest(connection, L"GET", urlPath.c_str(),
-            nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE) : nullptr;
-        ok = request && WinHttpSendRequest(request, WINHTTP_NO_ADDITIONAL_HEADERS, 0,
-            WINHTTP_NO_REQUEST_DATA, 0, 0, 0) && WinHttpReceiveResponse(request, nullptr);
-        DWORD status = 0, statusSize = sizeof(status);
-        if (ok) ok = WinHttpQueryHeaders(request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
-            WINHTTP_HEADER_NAME_BY_INDEX, &status, &statusSize, WINHTTP_NO_HEADER_INDEX) && status == 200;
-        std::vector<BYTE> bytes;
-        while (ok) {
-            DWORD available = 0;
-            if (!WinHttpQueryDataAvailable(request, &available)) { ok = false; break; }
-            if (available == 0) break;
-            if (bytes.size() + available > 5U * 1024U * 1024U) { ok = false; break; }
-            const size_t offset = bytes.size();
-            bytes.resize(offset + available);
-            DWORD received = 0;
-            if (!WinHttpReadData(request, bytes.data() + offset, available, &received)) { ok = false; break; }
-            bytes.resize(offset + received);
-            if (received == 0) break;
+    std::vector<std::wstring> regions;
+        const wchar_t regionCode = serial.empty() ? L'?' : serial[2];
+        switch (regionCode) {
+        case L'A': regions.push_back(L"ZH"); break;
+        case L'E': regions.push_back(L"EN"); break;
+        case L'H': case L'U': regions.push_back(L"US"); break;
+        case L'J': regions.push_back(L"JA"); break;
+        case L'K': regions.push_back(L"KO"); break;
+        default: break;
         }
-        if (request) WinHttpCloseHandle(request);
-        if (connection) WinHttpCloseHandle(connection);
-        if (session) WinHttpCloseHandle(session);
-        if (ok && bytes.size() >= 4) {
+        const wchar_t* fallbacks[] = { L"EN", L"US", L"JA", L"FR", L"DE", L"ES", L"IT", L"NL", L"PT", L"AU", L"SE", L"DK", L"NO", L"FI", L"TR", L"KO", L"ZH", L"RU" };
+        for (const auto* region : fallbacks) {
+            if (std::find(regions.begin(), regions.end(), region) == regions.end())
+                regions.emplace_back(region);
+        }
+        bool ok = false;
+        std::vector<BYTE> bytes;
+        for (const auto& region : regions) {
+            const std::wstring urlPath = L"/ps3/cover/" + region + L"/" + serial + L".jpg";
+            HINTERNET session = WinHttpOpen(L"SPX3/0.1", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+                WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+            if (!session) continue;
+            WinHttpSetTimeouts(session, 4000, 4000, 5000, 5000);
+            HINTERNET connection = WinHttpConnect(session, L"art.gametdb.com", INTERNET_DEFAULT_HTTPS_PORT, 0);
+            HINTERNET request = connection ? WinHttpOpenRequest(session ? connection : nullptr, L"GET", urlPath.c_str(),
+                nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE) : nullptr;
+            bool responseOk = request && WinHttpSendRequest(request, WINHTTP_NO_ADDITIONAL_HEADERS, 0,
+                WINHTTP_NO_REQUEST_DATA, 0, 0, 0) && WinHttpReceiveResponse(request, nullptr);
+            DWORD status = 0, statusSize = sizeof(status);
+            if (responseOk) responseOk = WinHttpQueryHeaders(request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+                WINHTTP_HEADER_NAME_BY_INDEX, &status, &statusSize, WINHTTP_NO_HEADER_INDEX) && status == 200;
+            std::vector<BYTE> candidate;
+            while (responseOk) {
+                DWORD available = 0;
+                if (!WinHttpQueryDataAvailable(request, &available)) { responseOk = false; break; }
+                if (available == 0) break;
+                if (candidate.size() + available > 5U * 1024U * 1024U) { responseOk = false; break; }
+                const size_t offset = candidate.size();
+                candidate.resize(offset + available);
+                DWORD received = 0;
+                if (!WinHttpReadData(request, candidate.data() + offset, available, &received)) { responseOk = false; break; }
+                candidate.resize(offset + received);
+                if (received == 0) break;
+            }
+            if (request) WinHttpCloseHandle(request);
+            if (connection) WinHttpCloseHandle(connection);
+            WinHttpCloseHandle(session);
+            if (responseOk && candidate.size() > 3 && candidate[0] == 0xFF && candidate[1] == 0xD8 && candidate[2] == 0xFF) {
+                bytes = std::move(candidate);
+                ok = true;
+                break;
+            }
+        }
+        if (ok) {
             std::ofstream out(tempPath, std::ios::binary | std::ios::trunc);
             out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
             ok = static_cast<bool>(out);
-        } else ok = false;
+        }
         if (!ok) DeleteFileW(tempPath.c_str());
         PostMessageW(target, WM_COVER_DOWNLOAD_DONE, ok ? 1 : 0, 0);
     });
