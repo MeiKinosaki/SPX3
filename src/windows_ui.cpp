@@ -10,6 +10,7 @@
 #endif
 #define WIN32_LEAN_AND_MEAN
 #include <algorithm>
+#include <cstring>
 #include <windows.h>
 #include <commdlg.h>
 #include <commctrl.h>
@@ -19,10 +20,12 @@
 #include <cstdint>
 #include <cwctype>
 #include <shlobj.h>
+#include <wincodec.h>
 #include "param_sfo.h"
 
 #pragma comment(lib, "comctl32.lib")
 #pragma comment(lib, "comdlg32.lib")
+#pragma comment(lib, "windowscodecs.lib")
 
 namespace {
 constexpr wchar_t kClassName[] = L"SPX3MainWindow";
@@ -48,6 +51,10 @@ std::wstring g_last_path, g_game_folder;
 std::vector<std::wstring> g_game_paths;
 int g_library_filter = 0;
 bool g_grid_view = false;
+IWICImagingFactory* g_wic_factory = nullptr;
+HIMAGELIST g_cover_images = nullptr;
+constexpr int kCoverWidth = 128;
+constexpr int kCoverHeight = 176;
 
 void SetStatus(const wchar_t* message) {
     if (g_status) SetWindowTextW(g_status, message);
@@ -65,7 +72,7 @@ void SetLibraryView(bool grid) {
     }
     WritePrivateProfileStringW(L"Library", L"GridView", grid ? L"1" : L"0", kSettingsFile);
     SetStatus(grid
-        ? L"Visualização em grade básica ativa; capas ainda não implementadas."
+        ? L"Visualização em grade com capas locais ativada."
         : L"Visualização em lista ativa.");
 }
 void NotReady(const wchar_t* feature) {
@@ -124,10 +131,95 @@ std::wstring Lower(std::wstring value) {
     for (wchar_t& ch : value) ch = static_cast<wchar_t>(towlower(ch));
     return value;
 }
+HBITMAP LoadCoverBitmap(const std::wstring& path) {
+    if (!g_wic_factory) return nullptr;
+    IWICBitmapDecoder* decoder = nullptr;
+    IWICBitmapFrameDecode* frame = nullptr;
+    IWICFormatConverter* converter = nullptr;
+    HRESULT hr = g_wic_factory->CreateDecoderFromFilename(path.c_str(), nullptr,
+        GENERIC_READ, WICDecodeMetadataCacheOnLoad, &decoder);
+    if (FAILED(hr)) return nullptr;
+    hr = decoder->GetFrame(0, &frame);
+    if (SUCCEEDED(hr)) hr = g_wic_factory->CreateFormatConverter(&converter);
+    if (SUCCEEDED(hr)) hr = converter->Initialize(frame, GUID_WICPixelFormat32bppBGRA,
+        WICBitmapDitherTypeNone, nullptr, 0.0, WICBitmapPaletteTypeCustom);
+    UINT width = 0, height = 0;
+    if (SUCCEEDED(hr)) hr = converter->GetSize(&width, &height);
+    if (FAILED(hr) || width == 0 || height == 0 || width > 8192 || height > 8192 ||
+        static_cast<unsigned long long>(width) * height > 16000000ULL) {
+        if (converter) converter->Release();
+        if (frame) frame->Release();
+        decoder->Release();
+        return nullptr;
+    }
+    const UINT stride = width * 4;
+    std::vector<BYTE> pixels(static_cast<size_t>(stride) * height);
+    hr = converter->CopyPixels(nullptr, stride, static_cast<UINT>(pixels.size()), pixels.data());
+    HBITMAP result = nullptr;
+    if (SUCCEEDED(hr)) {
+        BITMAPINFO info{};
+        info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+        info.bmiHeader.biWidth = kCoverWidth;
+        info.bmiHeader.biHeight = -kCoverHeight;
+        info.bmiHeader.biPlanes = 1;
+        info.bmiHeader.biBitCount = 32;
+        info.bmiHeader.biCompression = BI_RGB;
+        void* destination = nullptr;
+        result = CreateDIBSection(nullptr, &info, DIB_RGB_COLORS, &destination, nullptr, 0);
+        if (result && destination) {
+            std::memset(destination, 0xFF, static_cast<size_t>(kCoverWidth) * kCoverHeight * 4);
+            const double scale = std::min(static_cast<double>(kCoverWidth) / width,
+                static_cast<double>(kCoverHeight) / height);
+            const UINT scaledWidth = std::max(1U, static_cast<UINT>(width * scale));
+            const UINT scaledHeight = std::max(1U, static_cast<UINT>(height * scale));
+            const UINT left = (kCoverWidth - scaledWidth) / 2;
+            const UINT top = (kCoverHeight - scaledHeight) / 2;
+            for (UINT y = 0; y < scaledHeight; ++y) {
+                const UINT sourceY = std::min(height - 1, static_cast<UINT>(y / scale));
+                for (UINT x = 0; x < scaledWidth; ++x) {
+                    const UINT sourceX = std::min(width - 1, static_cast<UINT>(x / scale));
+                    const BYTE* src = pixels.data() + static_cast<size_t>(sourceY) * stride + sourceX * 4;
+                    BYTE* dst = static_cast<BYTE*>(destination) +
+                        (static_cast<size_t>(top + y) * kCoverWidth + left + x) * 4;
+                    dst[0] = src[0]; dst[1] = src[1]; dst[2] = src[2]; dst[3] = 0xFF;
+                }
+            }
+        }
+    }
+    converter->Release();
+    frame->Release();
+    decoder->Release();
+    return result;
+}
+int FindCoverImage(const std::wstring& gamePath, const std::wstring& serial) {
+    if (!g_cover_images) return 0;
+    std::vector<std::wstring> candidates;
+    const std::wstring coverDir = g_game_folder + L"\\covers\\";
+    const std::wstring extensions[] = { L".png", L".jpg", L".jpeg", L".bmp" };
+    for (const auto& ext : extensions) {
+        if (!serial.empty()) candidates.push_back(coverDir + serial + ext);
+        const size_t slash = gamePath.find_last_of(L"\\/");
+        const std::wstring base = gamePath.substr(slash == std::wstring::npos ? 0 : slash + 1);
+        candidates.push_back(coverDir + base + ext);
+    }
+    const DWORD attr = GetFileAttributesW(gamePath.c_str());
+    if (attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_DIRECTORY))
+        candidates.push_back(gamePath + L"\\PS3_GAME\\ICON0.PNG");
+    candidates.push_back(gamePath + L"\\PS3_GAME\\ICON0.BMP");
+    for (const auto& candidate : candidates) {
+        HBITMAP bitmap = LoadCoverBitmap(candidate);
+        if (!bitmap) continue;
+        const int index = ImageList_Add(g_cover_images, bitmap, nullptr);
+        DeleteObject(bitmap);
+        if (index >= 0) return index;
+    }
+    return 0;
+}
 void RefreshLibrary() {
     if (!g_list) return;
     ListView_DeleteAllItems(g_list);
     g_game_paths.clear();
+    if (g_cover_images) ImageList_RemoveAll(g_cover_images);
     if (g_game_folder.empty()) {
         LVITEMW item{}; item.mask = LVIF_TEXT; item.iItem = 0;
         item.pszText = const_cast<LPWSTR>(L"Nenhuma pasta configurada");
@@ -158,8 +250,10 @@ void RefreshLibrary() {
             const std::wstring searchHaystack = Lower(displayTitle + L" " + metadata.serial + L" " + name);
             if (!g_search_text.empty() && searchHaystack.find(Lower(g_search_text)) == std::wstring::npos) continue;
             g_game_paths.push_back(itemPath);
-            LVITEMW item{}; item.mask = LVIF_TEXT; item.iItem = row;
-            item.pszText = const_cast<LPWSTR>(name.c_str());
+            const int coverIndex = FindCoverImage(itemPath, metadata.serial);
+            LVITEMW item{}; item.mask = LVIF_TEXT | LVIF_IMAGE; item.iItem = row;
+            item.iImage = coverIndex;
+            item.pszText = const_cast<LPWSTR>(displayTitle.c_str());
             ListView_InsertItem(g_list, &item);
             const wchar_t* kind = validFolder ? L"Jogo em pasta" : (iso ? L"Imagem ISO" : L"Pacote PKG");
             ListView_SetItemText(g_list, row, 1, const_cast<LPWSTR>(kind));
@@ -397,6 +491,12 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             col.pszText = const_cast<LPWSTR>(L"Versão do app"); col.cx = 110; ListView_InsertColumn(g_list, 6, &col);
         }
         LoadSettings();
+        g_cover_images = ImageList_Create(kCoverWidth, kCoverHeight, ILC_COLOR32, 8, 8);
+        if (g_cover_images) ListView_SetImageList(g_list, g_cover_images, LVSIL_NORMAL);
+        if (SUCCEEDED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
+            IID_PPV_ARGS(&g_wic_factory)))) {
+            // WIC is provided by Windows; the factory is reused for library cover decoding.
+        }
         g_status = CreateWindowExW(0, STATUSCLASSNAMEW, L"SPX3 v0.1b | Emulador ainda não executa jogos",
             WS_CHILD | WS_VISIBLE | SBARS_SIZEGRIP, 0, 0, 0, 0, hwnd,
             reinterpret_cast<HMENU>(ID_STATUS), GetModuleHandleW(nullptr), nullptr);
@@ -426,7 +526,10 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             return 0;
         }
         HandleCommand(LOWORD(wParam)); return 0;
-    case WM_DESTROY: PostQuitMessage(0); return 0;
+    case WM_DESTROY:
+        if (g_cover_images) { ImageList_Destroy(g_cover_images); g_cover_images = nullptr; }
+        if (g_wic_factory) { g_wic_factory->Release(); g_wic_factory = nullptr; }
+        PostQuitMessage(0); return 0;
     }
     return DefWindowProcW(hwnd, msg, wParam, lParam);
 }
