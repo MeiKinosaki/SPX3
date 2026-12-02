@@ -19,9 +19,9 @@ The initial native Win32 GUI is being developed with an RPCS3-inspired organizat
 - Manage: users, saved data, trophies, save states, patches, cheats
 - Utilities: log and memory viewer menu entries
 - View: list/grid menu entries, refresh, favorite toggle, show-all and favorites-only filters
-- Windows library prototype: choose and persist one game folder in `SPX3.ini`; scan its top level for folders containing `PS3_GAME` or `PS3_DISC.SFB`, `.iso` images, and `.pkg` packages; display detected entries and their type.
+- Windows library prototype: choose and persist one game folder in `SPX3.ini`; scan its top level for folders containing `PS3_GAME` or `PS3_DISC.SFB`, `.iso` images, and `.pkg` packages; display detected entries, types, favorites, and title/Title ID for extracted folders using a bounds-checked `PARAM.SFO` parser.
 
-The library scan is a basic prototype, not full game validation. ISO/PKG parsing, nested folder search, game metadata/serial extraction, covers, per-game settings, and game boot are not implemented. Favorites are stored in `SPX3.ini`, can be toggled for a selected detected item, and can be filtered with all-items/favorites-only views. Most emulator actions and all settings pages remain placeholders. A detected entry is not bootable.
+The library scan is a basic prototype, not full game validation. ISO/PKG metadata parsing, nested folder search, cover loading, per-game settings, and game boot are not implemented. Extracted-folder `PARAM.SFO` parsing has fixture tests for valid and truncated inputs; the Windows CI run is still required to validate compilation and execution. Favorites are stored in `SPX3.ini`, can be toggled for a selected detected item, and can be filtered with all-items/favorites-only views. The library also has a live title/serial search field. Most emulator actions and all settings pages remain placeholders. A detected entry is not bootable.
 
 ## Build on Windows
 Requirements: CMake 3.20+ and Visual Studio 2022 C++ workload.
