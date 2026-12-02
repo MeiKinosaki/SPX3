@@ -3,7 +3,13 @@ project(SPX3 VERSION 0.1.0 LANGUAGES CXX)
 
 option(SPX3_BUILD_TESTS "Build SPX3 tests" ON)
 
-add_executable(spx3 src/main.cpp)
+if(WIN32)
+  add_executable(spx3 WIN32 src/windows_ui.cpp)
+  target_link_libraries(spx3 PRIVATE comctl32 comdlg32)
+else()
+  add_executable(spx3 src/main.cpp)
+endif()
+
 target_compile_features(spx3 PRIVATE cxx_std_17)
 
 if(MSVC)
