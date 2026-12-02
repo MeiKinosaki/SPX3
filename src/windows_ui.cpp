@@ -24,6 +24,7 @@
 #include <winhttp.h>
 #include <thread>
 #include <atomic>
+#include <utility>
 #include "param_sfo.h"
 
 #pragma comment(lib, "comctl32.lib")
@@ -251,7 +252,7 @@ bool DownloadCoverForSelectedGame() {
         case L'K': regions.push_back(L"KO"); break;
         default: break;
         }
-        const wchar_t* fallbacks[] = { L"EN", L"US", L"JA", L"FR", L"DE", L"ES", L"IT", L"NL", L"PT", L"AU", L"SE", L"DK", L"NO", L"FI", L"TR", L"KO", L"ZH", L"RU" };
+        const wchar_t* fallbacks[] = { L"EN", L"US", L"JA" };
         for (const auto* region : fallbacks) {
             if (std::find(regions.begin(), regions.end(), region) == regions.end())
                 regions.emplace_back(region);
@@ -263,7 +264,7 @@ bool DownloadCoverForSelectedGame() {
             HINTERNET session = WinHttpOpen(L"SPX3/0.1", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
                 WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
             if (!session) continue;
-            WinHttpSetTimeouts(session, 4000, 4000, 5000, 5000);
+            WinHttpSetTimeouts(session, 2000, 2000, 2500, 2500);
             HINTERNET connection = WinHttpConnect(session, L"art.gametdb.com", INTERNET_DEFAULT_HTTPS_PORT, 0);
             HINTERNET request = connection ? WinHttpOpenRequest(session ? connection : nullptr, L"GET", urlPath.c_str(),
                 nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE) : nullptr;
