@@ -44,8 +44,8 @@ void SaveGameFolder() {
     WritePrivateProfileStringW(L"Library", L"GameFolder", g_game_folder.c_str(), kSettingsFile);
 }
 bool IsPS3GameFolder(const std::wstring& folder) {
-    const std::wstring gameDir = folder + L"\\\\PS3_GAME";
-    const std::wstring discFile = folder + L"\\\\PS3_DISC.SFB";
+    const std::wstring gameDir = folder + L"\\PS3_GAME";
+    const std::wstring discFile = folder + L"\\PS3_DISC.SFB";
     const DWORD gameAttr = GetFileAttributesW(gameDir.c_str());
     const DWORD discAttr = GetFileAttributesW(discFile.c_str());
     return (gameAttr != INVALID_FILE_ATTRIBUTES && (gameAttr & FILE_ATTRIBUTE_DIRECTORY)) ||
@@ -74,7 +74,7 @@ void RefreshLibrary() {
             const std::wstring name = data.cFileName;
             const bool iso = name.size() >= 4 && _wcsicmp(name.c_str() + name.size() - 4, L".iso") == 0;
             const bool pkg = name.size() >= 4 && _wcsicmp(name.c_str() + name.size() - 4, L".pkg") == 0;
-            const std::wstring fullPath = g_game_folder + L"\\\\" + name;
+            const std::wstring fullPath = g_game_folder + L"\\" + name;
             const bool validFolder = directory && IsPS3GameFolder(fullPath);
             if (!validFolder && !iso && !pkg) continue;
             g_game_paths.push_back(g_game_folder + L"\\" + name);
