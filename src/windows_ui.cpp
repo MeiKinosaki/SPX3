@@ -1,0 +1,219 @@
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <commdlg.h>
+#include <commctrl.h>
+#include <string>
+
+#pragma comment(lib, "comctl32.lib")
+#pragma comment(lib, "comdlg32.lib")
+
+namespace {
+constexpr wchar_t kClassName[] = L"SPX3MainWindow";
+constexpr int ID_GAME_LIST = 1001;
+constexpr int ID_STATUS = 1002;
+constexpr int ID_TOOLBAR_BASE = 1100;
+
+enum Command : UINT {
+    CMD_BOOT_GAME = 2001, CMD_BOOT_ISO, CMD_ADD_GAME_FOLDER, CMD_INSTALL_PKG,
+    CMD_INSTALL_FIRMWARE, CMD_EXIT, CMD_START = 2020, CMD_PAUSE, CMD_STOP,
+    CMD_RESTART, CMD_CPU_SETTINGS = 2040, CMD_GPU_SETTINGS, CMD_AUDIO_SETTINGS,
+    CMD_IO_SETTINGS, CMD_SYSTEM_SETTINGS, CMD_GRAPHICS_SETTINGS, CMD_INPUT_SETTINGS,
+    CMD_GUI_SETTINGS, CMD_SHORTCUTS, CMD_USERS = 2070, CMD_SAVES, CMD_TROPHIES,
+    CMD_SAVESTATES, CMD_PATCHES, CMD_CHEATS, CMD_LOG_VIEWER = 2090,
+    CMD_MEMORY_VIEWER, CMD_REFRESH, CMD_LIST_VIEW, CMD_GRID_VIEW, CMD_ABOUT
+};
+
+HWND g_main = nullptr, g_list = nullptr, g_status = nullptr;
+std::wstring g_last_path;
+
+void SetStatus(const wchar_t* message) {
+    if (g_status) SetWindowTextW(g_status, message);
+}
+void NotReady(const wchar_t* feature) {
+    std::wstring message = L"「";
+    message += feature;
+    message += L"」está no menu do SPX3, mas a função ainda depende da implementação do emulador.";
+    MessageBoxW(g_main, message.c_str(), L"SPX3 - Em desenvolvimento", MB_OK | MB_ICONINFORMATION);
+}
+void AddMenuItem(HMENU menu, UINT id, const wchar_t* label) {
+    AppendMenuW(menu, MF_STRING, id, label);
+}
+HMENU MakeMenuBar() {
+    HMENU bar = CreateMenu();
+    HMENU file = CreatePopupMenu();
+    AddMenuItem(file, CMD_BOOT_GAME, L"Iniciar jogo...");
+    AddMenuItem(file, CMD_BOOT_ISO, L"Abrir imagem ISO...");
+    AddMenuItem(file, CMD_ADD_GAME_FOLDER, L"Adicionar pasta de jogos...");
+    AppendMenuW(file, MF_SEPARATOR, 0, nullptr);
+    AddMenuItem(file, CMD_INSTALL_PKG, L"Instalar pacote PKG...");
+    AddMenuItem(file, CMD_INSTALL_FIRMWARE, L"Instalar firmware PS3...");
+    AppendMenuW(file, MF_SEPARATOR, 0, nullptr);
+    AddMenuItem(file, CMD_EXIT, L"Sair");
+    AppendMenuW(bar, MF_POPUP, reinterpret_cast<UINT_PTR>(file), L"Arquivo");
+
+    HMENU emu = CreatePopupMenu();
+    AddMenuItem(emu, CMD_START, L"Iniciar / Continuar");
+    AddMenuItem(emu, CMD_PAUSE, L"Pause");
+    AddMenuItem(emu, CMD_STOP, L"Parar");
+    AddMenuItem(emu, CMD_RESTART, L"Reiniciar");
+    AppendMenuW(bar, MF_POPUP, reinterpret_cast<UINT_PTR>(emu), L"Emulação");
+
+    HMENU config = CreatePopupMenu();
+    AddMenuItem(config, CMD_CPU_SETTINGS, L"CPU / PPU / SPU...");
+    AddMenuItem(config, CMD_GPU_SETTINGS, L"GPU / RSX...");
+    AddMenuItem(config, CMD_GRAPHICS_SETTINGS, L"Gráficos...");
+    AddMenuItem(config, CMD_AUDIO_SETTINGS, L"Áudio...");
+    AddMenuItem(config, CMD_IO_SETTINGS, L"I/O e armazenamento...");
+    AddMenuItem(config, CMD_SYSTEM_SETTINGS, L"Sistema...");
+    AddMenuItem(config, CMD_INPUT_SETTINGS, L"Controles...");
+    AddMenuItem(config, CMD_GUI_SETTINGS, L"Interface...");
+    AddMenuItem(config, CMD_SHORTCUTS, L"Atalhos...");
+    AppendMenuW(bar, MF_POPUP, reinterpret_cast<UINT_PTR>(config), L"Configuração");
+
+    HMENU manage = CreatePopupMenu();
+    AddMenuItem(manage, CMD_USERS, L"Usuários...");
+    AddMenuItem(manage, CMD_SAVES, L"Dados salvos...");
+    AddMenuItem(manage, CMD_TROPHIES, L"Troféus...");
+    AddMenuItem(manage, CMD_SAVESTATES, L"Estados salvos...");
+    AddMenuItem(manage, CMD_PATCHES, L"Gerenciador de patches...");
+    AddMenuItem(manage, CMD_CHEATS, L"Gerenciador de cheats...");
+    AppendMenuW(bar, MF_POPUP, reinterpret_cast<UINT_PTR>(manage), L"Gerenciar");
+
+    HMENU tools = CreatePopupMenu();
+    AddMenuItem(tools, CMD_LOG_VIEWER, L"Visualizador de logs...");
+    AddMenuItem(tools, CMD_MEMORY_VIEWER, L"Visualizador de memória...");
+    AppendMenuW(bar, MF_POPUP, reinterpret_cast<UINT_PTR>(tools), L"Utilitários");
+
+    HMENU view = CreatePopupMenu();
+    AddMenuItem(view, CMD_LIST_VIEW, L"Visualização em lista");
+    AddMenuItem(view, CMD_GRID_VIEW, L"Visualização em grade");
+    AddMenuItem(view, CMD_REFRESH, L"Atualizar biblioteca");
+    AppendMenuW(bar, MF_POPUP, reinterpret_cast<UINT_PTR>(view), L"Visualizar");
+
+    HMENU help = CreatePopupMenu();
+    AddMenuItem(help, CMD_ABOUT, L"Sobre o SPX3");
+    AppendMenuW(bar, MF_POPUP, reinterpret_cast<UINT_PTR>(help), L"Ajuda");
+    return bar;
+}
+void OpenGameFile() {
+    wchar_t path[MAX_PATH] = {};
+    OPENFILENAMEW ofn{};
+    ofn.lStructSize = sizeof(ofn);
+    ofn.hwndOwner = g_main;
+    ofn.lpstrFile = path;
+    ofn.nMaxFile = MAX_PATH;
+    ofn.lpstrFilter = L"Arquivos de jogo PS3 (*.iso;*.elf;*.self)\0*.iso;*.elf;*.self\0Todos os arquivos (*.*)\0*.*\0";
+    ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST;
+    if (GetOpenFileNameW(&ofn)) {
+        g_last_path = path;
+        SetStatus(L"Arquivo selecionado. A inicialização de jogos ainda não está implementada.");
+        NotReady(L"Iniciar jogo");
+    }
+}
+void HandleCommand(UINT id) {
+    switch (id) {
+    case CMD_BOOT_GAME: case CMD_BOOT_ISO: OpenGameFile(); break;
+    case CMD_ADD_GAME_FOLDER: NotReady(L"Biblioteca e varredura de pastas"); break;
+    case CMD_INSTALL_PKG: NotReady(L"Instalador PKG"); break;
+    case CMD_INSTALL_FIRMWARE: NotReady(L"Instalador de firmware"); break;
+    case CMD_EXIT: DestroyWindow(g_main); break;
+    case CMD_START: case CMD_PAUSE: case CMD_STOP: case CMD_RESTART: NotReady(L"Controles de execução"); break;
+    case CMD_CPU_SETTINGS: case CMD_GPU_SETTINGS: case CMD_AUDIO_SETTINGS:
+    case CMD_IO_SETTINGS: case CMD_SYSTEM_SETTINGS: case CMD_GRAPHICS_SETTINGS:
+    case CMD_INPUT_SETTINGS: case CMD_GUI_SETTINGS: case CMD_SHORTCUTS:
+        NotReady(L"Painel de configurações"); break;
+    case CMD_USERS: case CMD_SAVES: case CMD_TROPHIES: case CMD_SAVESTATES:
+    case CMD_PATCHES: case CMD_CHEATS: NotReady(L"Gerenciador"); break;
+    case CMD_LOG_VIEWER: case CMD_MEMORY_VIEWER: NotReady(L"Ferramenta de diagnóstico"); break;
+    case CMD_REFRESH: SetStatus(L"Biblioteca ainda não implementada."); break;
+    case CMD_LIST_VIEW: case CMD_GRID_VIEW: NotReady(L"Modos de visualização"); break;
+    case CMD_ABOUT:
+        MessageBoxW(g_main, L"SPX3\nEmulador experimental de PlayStation 3 para Windows.\n\nInterface inicial em desenvolvimento.", L"Sobre o SPX3", MB_OK | MB_ICONINFORMATION);
+        break;
+    default: break;
+    }
+}
+LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+    switch (msg) {
+    case WM_CREATE: {
+        g_main = hwnd;
+        INITCOMMONCONTROLSEX icc{ sizeof(icc), ICC_LISTVIEW_CLASSES | ICC_BAR_CLASSES };
+        InitCommonControlsEx(&icc);
+        HWND toolbar = CreateWindowExW(0, TOOLBARCLASSNAMEW, nullptr,
+            WS_CHILD | WS_VISIBLE | TBSTYLE_FLAT | CCS_TOP | TBSTYLE_LIST,
+            0, 0, 0, 34, hwnd, nullptr, GetModuleHandleW(nullptr), nullptr);
+        if (toolbar) {
+            SendMessageW(toolbar, TB_BUTTONSTRUCTSIZE, sizeof(TBBUTTON), 0);
+            TBBUTTON buttons[4]{};
+            const wchar_t* labels[] = { L"Abrir jogo", L"Iniciar", L"Parar", L"Atualizar" };
+            const UINT commands[] = { CMD_BOOT_GAME, CMD_START, CMD_STOP, CMD_REFRESH };
+            for (int i = 0; i < 4; ++i) {
+                buttons[i].iBitmap = I_IMAGENONE; buttons[i].idCommand = commands[i];
+                buttons[i].fsState = TBSTATE_ENABLED; buttons[i].fsStyle = BTNS_BUTTON | BTNS_AUTOSIZE | BTNS_SHOWTEXT;
+                buttons[i].iString = reinterpret_cast<INT_PTR>(labels[i]);
+            }
+            SendMessageW(toolbar, TB_ADDBUTTONS, 4, reinterpret_cast<LPARAM>(buttons));
+            SendMessageW(toolbar, TB_AUTOSIZE, 0, 0);
+        }
+        g_list = CreateWindowExW(WS_EX_CLIENTEDGE, WC_LISTVIEWW, L"",
+            WS_CHILD | WS_VISIBLE | LVS_REPORT | LVS_SINGLESEL,
+            8, 48, 800, 420, hwnd, reinterpret_cast<HMENU>(ID_GAME_LIST), GetModuleHandleW(nullptr), nullptr);
+        if (g_list) {
+            ListView_SetExtendedListViewStyle(g_list, LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER);
+            LVCOLUMNW col{}; col.mask = LVCF_TEXT | LVCF_WIDTH;
+            col.pszText = const_cast<LPWSTR>(L"Nome do jogo"); col.cx = 300; ListView_InsertColumn(g_list, 0, &col);
+            col.pszText = const_cast<LPWSTR>(L"Serial"); col.cx = 130; ListView_InsertColumn(g_list, 1, &col);
+            col.pszText = const_cast<LPWSTR>(L"Estado"); col.cx = 180; ListView_InsertColumn(g_list, 2, &col);
+            LVITEMW item{}; item.mask = LVIF_TEXT; item.iItem = 0;
+            item.pszText = const_cast<LPWSTR>(L"Nenhum jogo carregado");
+            ListView_InsertItem(g_list, &item);
+            ListView_SetItemText(g_list, 0, 2, const_cast<LPWSTR>(L"Aguardando biblioteca"));
+        }
+        g_status = CreateWindowExW(0, STATUSCLASSNAMEW, L"SPX3 v0.1b | Emulador ainda não executa jogos",
+            WS_CHILD | WS_VISIBLE | SBARS_SIZEGRIP, 0, 0, 0, 0, hwnd,
+            reinterpret_cast<HMENU>(ID_STATUS), GetModuleHandleW(nullptr), nullptr);
+        return 0;
+    }
+    case WM_SIZE:
+        if (g_status) SendMessageW(g_status, WM_SIZE, 0, 0);
+        if (g_list) {
+            RECT rc{}; GetClientRect(hwnd, &rc);
+            RECT sr{}; if (g_status) GetWindowRect(g_status, &sr);
+            const int statusHeight = g_status ? sr.bottom - sr.top : 22;
+            MoveWindow(g_list, 8, 48, rc.right - 16, rc.bottom - statusHeight - 56, TRUE);
+        }
+        return 0;
+    case WM_COMMAND: HandleCommand(LOWORD(wParam)); return 0;
+    case WM_DESTROY: PostQuitMessage(0); return 0;
+    }
+    return DefWindowProcW(hwnd, msg, wParam, lParam);
+}
+}
+
+int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
+    WNDCLASSEXW wc{ sizeof(wc) };
+    wc.lpfnWndProc = WindowProc; wc.hInstance = instance;
+    wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+    wc.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_WINDOW + 1);
+    wc.lpszClassName = kClassName;
+    if (!RegisterClassExW(&wc)) return 1;
+    HWND hwnd = CreateWindowExW(0, kClassName, L"SPX3 - Emulador de PlayStation 3",
+        WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, 1050, 680,
+        nullptr, MakeMenuBar(), instance, nullptr);
+    if (!hwnd) return 1;
+    ShowWindow(hwnd, show); UpdateWindow(hwnd);
+    MSG msg{};
+    while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
+        TranslateMessage(&msg); DispatchMessageW(&msg);
+    }
+    return static_cast<int>(msg.wParam);
+}
+#else
+#include <iostream>
+int main() {
+    std::cout << "SPX3 - interface grafica disponivel no Windows.\n";
+    std::cout << "Emulacao de PS3 ainda nao implementada.\n";
+    return 0;
+}
+#endif
