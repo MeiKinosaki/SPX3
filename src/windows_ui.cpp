@@ -26,6 +26,7 @@
 #include <atomic>
 #include <utility>
 #include "param_sfo.h"
+#include "ps3_iso.h"
 
 #pragma comment(lib, "comctl32.lib")
 #pragma comment(lib, "comdlg32.lib")
@@ -128,6 +129,33 @@ std::wstring Utf8ToWide(const std::string& value) {
     std::wstring out(static_cast<size_t>(n), L'\0');
     MultiByteToWideChar(CP_UTF8, 0, value.c_str(), static_cast<int>(value.size()), &out[0], n);
     return out;
+}
+spx3::Ps3IsoInspection InspectIsoFile(const std::wstring& path) {
+    std::ifstream in(path, std::ios::binary | std::ios::ate);
+    if (!in) {
+        spx3::Ps3IsoInspection result;
+        result.detail = "Could not open image file.";
+        return result;
+    }
+    const std::streamoff length = in.tellg();
+    if (length < 0) {
+        spx3::Ps3IsoInspection result;
+        result.detail = "Could not determine image size.";
+        return result;
+    }
+    const uint64_t imageSize = static_cast<uint64_t>(length);
+    const size_t probeSize = static_cast<size_t>(std::min<uint64_t>(
+        imageSize, spx3::kPs3IsoProbeSectors * spx3::kPs3IsoSectorSize));
+    std::vector<unsigned char> probe(probeSize);
+    in.seekg(0, std::ios::beg);
+    if (probeSize != 0) in.read(reinterpret_cast<char*>(probe.data()), static_cast<std::streamsize>(probeSize));
+    if (!in && !in.eof()) {
+        spx3::Ps3IsoInspection result;
+        result.image_size = imageSize;
+        result.detail = "Could not read image probe.";
+        return result;
+    }
+    return spx3::InspectPs3Iso(probe, imageSize);
 }
 GameMetadata ReadParamSfo(const std::wstring& gameFolder) {
     GameMetadata meta;
@@ -436,6 +464,17 @@ void ShowSelectedGameProperties() {
     details += L"\nVersão: " + (meta.appVersion.empty() ? L"Indisponível" : meta.appVersion);
     details += L"\nContent ID: " + (meta.contentId.empty() ? L"Indisponível" : meta.contentId);
     details += L"\nTipo: " + type;
+    const bool isoFile = !folder && filename.size() >= 4 &&
+        _wcsicmp(filename.c_str() + filename.size() - 4, L".iso") == 0;
+    if (isoFile) {
+        const auto inspection = InspectIsoFile(path);
+        const wchar_t* filesystem = inspection.filesystem == spx3::Ps3IsoFilesystem::Udf
+            ? L"UDF" : (inspection.filesystem == spx3::Ps3IsoFilesystem::Iso9660 ? L"ISO 9660" : L"Não identificado");
+        details += L"\nSistema de arquivos: ";
+        details += filesystem;
+        details += L"\nTamanho: " + std::to_wstring(inspection.image_size) + L" bytes";
+        details += L"\nInspeção: " + std::wstring(inspection.detail.begin(), inspection.detail.end());
+    }
     details += L"\nFavorito: " + std::wstring(IsFavorite(path) ? L"Sim" : L"Não");
     details += L"\nCaminho: " + path;
     details += L"\n\nEstado: detectado; inicialização ainda não implementada.";
