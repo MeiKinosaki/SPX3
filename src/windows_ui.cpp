@@ -7,6 +7,7 @@
 #include <vector>
 #include <fstream>
 #include <cstdint>
+#include <cwctype>
 #include <shlobj.h>
 
 #pragma comment(lib, "comctl32.lib")
@@ -16,6 +17,7 @@ namespace {
 constexpr wchar_t kClassName[] = L"SPX3MainWindow";
 constexpr int ID_GAME_LIST = 1001;
 constexpr int ID_STATUS = 1002;
+constexpr int ID_SEARCH = 1003;
 constexpr int ID_TOOLBAR_BASE = 1100;
 constexpr wchar_t kSettingsFile[] = L"SPX3.ini";
 
@@ -29,7 +31,8 @@ enum Command : UINT {
     CMD_MEMORY_VIEWER, CMD_REFRESH, CMD_LIST_VIEW, CMD_GRID_VIEW, CMD_TOGGLE_FAVORITE, CMD_FILTER_ALL, CMD_FILTER_FAVORITES, CMD_ABOUT
 };
 
-HWND g_main = nullptr, g_list = nullptr, g_status = nullptr;
+HWND g_main = nullptr, g_list = nullptr, g_status = nullptr, g_search = nullptr;
+std::wstring g_search_text;
 std::wstring g_last_path, g_game_folder;
 std::vector<std::wstring> g_game_paths;
 int g_library_filter = 0;
@@ -109,6 +112,10 @@ GameMetadata ReadParamSfo(const std::wstring& gameFolder) {
     return meta;
 }
 
+std::wstring Lower(std::wstring value) {
+    for (wchar_t& ch : value) ch = static_cast<wchar_t>(towlower(ch));
+    return value;
+}
 void RefreshLibrary() {
     if (!g_list) return;
     ListView_DeleteAllItems(g_list);
@@ -138,15 +145,19 @@ void RefreshLibrary() {
             const std::wstring itemPath = g_game_folder + L"\\" + name;
             const bool favorite = IsFavorite(itemPath);
             if (g_library_filter == 1 && !favorite) continue;
+            const GameMetadata metadata = validFolder ? ReadParamSfo(fullPath) : GameMetadata{};
+            const std::wstring displayTitle = metadata.title.empty() ? name : metadata.title;
+            const std::wstring searchHaystack = Lower(displayTitle + L" " + metadata.serial + L" " + name);
+            if (!g_search_text.empty() && searchHaystack.find(Lower(g_search_text)) == std::wstring::npos) continue;
             g_game_paths.push_back(itemPath);
             LVITEMW item{}; item.mask = LVIF_TEXT; item.iItem = row;
             item.pszText = const_cast<LPWSTR>(name.c_str());
             ListView_InsertItem(g_list, &item);
             const wchar_t* kind = validFolder ? L"Jogo em pasta" : (iso ? L"Imagem ISO" : L"Pacote PKG");
             ListView_SetItemText(g_list, row, 1, const_cast<LPWSTR>(kind));
-            const GameMetadata metadata = validFolder ? ReadParamSfo(fullPath) : GameMetadata{};
-            ListView_SetItemText(g_list, row, 0, const_cast<LPWSTR>(metadata.title.empty() ? name.c_str() : metadata.title.c_str()));
+            ListView_SetItemText(g_list, row, 0, const_cast<LPWSTR>(displayTitle.c_str()));
             ListView_SetItemText(g_list, row, 2, const_cast<LPWSTR>(metadata.serial.empty() ? L"Serial indisponível" : metadata.serial.c_str()));
+            ListView_SetItemText(g_list, row, 3, const_cast<LPWSTR>(L"Detectado - não inicializável"));
             ListView_SetItemText(g_list, row, 4, const_cast<LPWSTR>(favorite ? L"Sim" : L"Não"));
             ++row;
         } while (FindNextFileW(find, &data));
@@ -329,6 +340,10 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             SendMessageW(toolbar, TB_ADDBUTTONS, 4, reinterpret_cast<LPARAM>(buttons));
             SendMessageW(toolbar, TB_AUTOSIZE, 0, 0);
         }
+        g_search = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"",
+            WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL,
+            600, 6, 300, 24, hwnd, reinterpret_cast<HMENU>(ID_SEARCH), GetModuleHandleW(nullptr), nullptr);
+        SendMessageW(g_search, EM_SETCUEBANNER, TRUE, reinterpret_cast<LPARAM>(L"Pesquisar jogo ou serial..."));
         g_list = CreateWindowExW(WS_EX_CLIENTEDGE, WC_LISTVIEWW, L"",
             WS_CHILD | WS_VISIBLE | LVS_REPORT | LVS_SINGLESEL,
             8, 48, 800, 420, hwnd, reinterpret_cast<HMENU>(ID_GAME_LIST), GetModuleHandleW(nullptr), nullptr);
@@ -350,6 +365,10 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     }
     case WM_SIZE:
         if (g_status) SendMessageW(g_status, WM_SIZE, 0, 0);
+        if (g_search) {
+            RECT rc{}; GetClientRect(hwnd, &rc);
+            MoveWindow(g_search, (rc.right > 430 ? rc.right - 330 : 100), 5, 320, 25, TRUE);
+        }
         if (g_list) {
             RECT rc{}; GetClientRect(hwnd, &rc);
             RECT sr{}; if (g_status) GetWindowRect(g_status, &sr);
@@ -357,7 +376,15 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             MoveWindow(g_list, 8, 48, rc.right - 16, rc.bottom - statusHeight - 56, TRUE);
         }
         return 0;
-    case WM_COMMAND: HandleCommand(LOWORD(wParam)); return 0;
+    case WM_COMMAND:
+        if (LOWORD(wParam) == ID_SEARCH && HIWORD(wParam) == EN_CHANGE) {
+            wchar_t query[256]{};
+            GetWindowTextW(g_search, query, 256);
+            g_search_text = query;
+            RefreshLibrary();
+            return 0;
+        }
+        HandleCommand(LOWORD(wParam)); return 0;
     case WM_DESTROY: PostQuitMessage(0); return 0;
     }
     return DefWindowProcW(hwnd, msg, wParam, lParam);
