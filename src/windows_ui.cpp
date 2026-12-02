@@ -206,6 +206,8 @@ HBITMAP LoadCoverBitmap(const std::wstring& path) {
     decoder->Release();
     return result;
 }
+void RefreshLibrary();
+
 bool DownloadCoverForSelectedGame() {
     if (g_game_folder.empty()) return false;
     const int selected = ListView_GetNextItem(g_list, -1, LVNI_SELECTED);
