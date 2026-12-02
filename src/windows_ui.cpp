@@ -1,5 +1,15 @@
 #ifdef _WIN32
+#ifndef UNICODE
+#define UNICODE
+#endif
+#ifndef _UNICODE
+#define _UNICODE
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #define WIN32_LEAN_AND_MEAN
+#include <algorithm>
 #include <windows.h>
 #include <commdlg.h>
 #include <commctrl.h>
@@ -51,7 +61,7 @@ void SetLibraryView(bool grid) {
         SetWindowLongPtrW(g_list, GWL_STYLE, style);
         SetWindowPos(g_list, nullptr, 0, 0, 0, 0,
             SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
-        if (grid) ListView_SetIconSpacing(g_list, 190, 96);
+        if (grid) ListView_SetIconSpacing(g_list, 190, 210);
     }
     WritePrivateProfileStringW(L"Library", L"GridView", grid ? L"1" : L"0", kSettingsFile);
     SetStatus(grid
