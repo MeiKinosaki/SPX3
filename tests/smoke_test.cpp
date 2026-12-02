@@ -1,4 +1,5 @@
 #include "param_sfo.h"
+#include "ps3_iso.h"
 #include <cstdlib>
 #include <string>
 #include <vector>
@@ -66,5 +67,41 @@ int main() {
     auto invalid_key_table = MakeFixture();
     Put32(invalid_key_table, 8, 0xFFFFFFFFU);
     if (!spx3::ParseParamSfo(invalid_key_table).title.empty()) return EXIT_FAILURE;
+    // Minimal ISO 9660 descriptor fixture (recognition only).
+    std::vector<unsigned char> isoProbe(17 * spx3::kPs3IsoSectorSize, 0);
+    const size_t isoDescriptor = 16 * spx3::kPs3IsoSectorSize;
+    isoProbe[isoDescriptor] = 1;
+    isoProbe[isoDescriptor + 1] = 'C';
+    isoProbe[isoDescriptor + 2] = 'D';
+    isoProbe[isoDescriptor + 3] = '0';
+    isoProbe[isoDescriptor + 4] = '0';
+    isoProbe[isoDescriptor + 5] = '1';
+    isoProbe[isoDescriptor + 6] = 1;
+    const auto isoResult = spx3::InspectPs3Iso(isoProbe, isoProbe.size());
+    if (isoResult.filesystem != spx3::Ps3IsoFilesystem::Iso9660 ||
+        !isoResult.has_volume_descriptor) return EXIT_FAILURE;
+
+    // UDF recognition sequence plus a descriptor-tag checksum at LBA 256.
+    std::vector<unsigned char> udfProbe(257 * spx3::kPs3IsoSectorSize, 0);
+    const size_t udfSequence = 17 * spx3::kPs3IsoSectorSize;
+    udfProbe[udfSequence + 1] = 'N';
+    udfProbe[udfSequence + 2] = 'S';
+    udfProbe[udfSequence + 3] = 'R';
+    udfProbe[udfSequence + 4] = '0';
+    udfProbe[udfSequence + 5] = '2';
+    const size_t anchor = 256 * spx3::kPs3IsoSectorSize;
+    udfProbe[anchor] = 2; // Anchor Volume Descriptor Pointer tag ID
+    unsigned int tagChecksum = 0;
+    for (size_t i = 0; i < 16; ++i) if (i != 4) tagChecksum += udfProbe[anchor + i];
+    udfProbe[anchor + 4] = static_cast<unsigned char>(tagChecksum & 0xff);
+    const auto udfResult = spx3::InspectPs3Iso(udfProbe, udfProbe.size());
+    if (udfResult.filesystem != spx3::Ps3IsoFilesystem::Udf ||
+        !udfResult.has_udf_anchor) return EXIT_FAILURE;
+
+    const auto tooSmall = spx3::InspectPs3Iso(isoProbe, 16 * spx3::kPs3IsoSectorSize);
+    if (tooSmall.filesystem != spx3::Ps3IsoFilesystem::Unknown) return EXIT_FAILURE;
+    udfProbe[anchor + 4] ^= 0xFF;
+    const auto badAnchor = spx3::InspectPs3Iso(udfProbe, udfProbe.size());
+    if (badAnchor.filesystem != spx3::Ps3IsoFilesystem::Unknown) return EXIT_FAILURE;
     return EXIT_SUCCESS;
 }
