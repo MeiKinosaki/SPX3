@@ -35,6 +35,20 @@ inline uint32_t ReadIsoLe32(const std::vector<unsigned char>& b, size_t p) {
         (static_cast<uint32_t>(b[p + 2]) << 16) |
         (static_cast<uint32_t>(b[p + 3]) << 24);
 }
+inline uint32_t ReadIsoBe32(const std::vector<unsigned char>& b, size_t p) {
+    return (static_cast<uint32_t>(b[p]) << 24) |
+        (static_cast<uint32_t>(b[p + 1]) << 16) |
+        (static_cast<uint32_t>(b[p + 2]) << 8) |
+        static_cast<uint32_t>(b[p + 3]);
+}
+inline bool ReadIsoBoth32(const std::vector<unsigned char>& b, size_t p, uint32_t& value) {
+    if (p > b.size() || b.size() - p < 8) return false;
+    const uint32_t little = ReadIsoLe32(b, p);
+    const uint32_t big = ReadIsoBe32(b, p + 4);
+    if (little != big) return false;
+    value = little;
+    return true;
+}
 inline bool HasUdfAnchor(const std::vector<unsigned char>& b, size_t sector) {
     const size_t p = sector * kPs3IsoSectorSize;
     if (p > b.size() || b.size() - p < 16 || ReadIsoLe16(b, p) != 2) return false;
@@ -108,8 +122,8 @@ inline bool FindIsoDirectoryEntry(const IsoReadAt& readAt, uint64_t imageSize,
         const size_t nameLength = data[p + 32];
         if (nameLength > length - 33) return false;
         if (nameLength != 1 && IsoNameEquals(data, p + 33, nameLength, wanted)) {
-            found.extent_lba = ReadIsoLe32(data, p + 2);
-            found.size = ReadIsoLe32(data, p + 10);
+            if (!ReadIsoBoth32(data, p + 2, found.extent_lba) ||
+                !ReadIsoBoth32(data, p + 10, found.size)) return false;
             found.directory = (data[p + 25] & 0x02) != 0;
             const uint64_t fileOffset = static_cast<uint64_t>(found.extent_lba) * kPs3IsoSectorSize;
             if (fileOffset > imageSize || found.size > imageSize - fileOffset) return false;
@@ -130,8 +144,8 @@ inline bool FindPs3ParamSfoInIso(const IsoReadAt& readAt, uint64_t imageSize, Is
     const size_t rootLength = pvd[rootPos];
     if (rootLength < 34 || rootPos + rootLength > pvd.size()) return false;
     IsoFileEntry root;
-    root.extent_lba = ReadIsoLe32(pvd, rootPos + 2);
-    root.size = ReadIsoLe32(pvd, rootPos + 10);
+    if (!ReadIsoBoth32(pvd, rootPos + 2, root.extent_lba) ||
+        !ReadIsoBoth32(pvd, rootPos + 10, root.size)) return false;
     root.directory = (pvd[rootPos + 25] & 0x02) != 0;
     IsoFileEntry ps3Game;
     if (!FindIsoDirectoryEntry(readAt, imageSize, root, "PS3_GAME", ps3Game) || !ps3Game.directory) return false;
