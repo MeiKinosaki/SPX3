@@ -115,14 +115,12 @@ int main() {
                                 unsigned char flags, const std::string& name) -> size_t {
         const size_t length = 33 + name.size();
         disc[at] = static_cast<unsigned char>(length);
-        disc[at + 2] = static_cast<unsigned char>(lba & 0xff);
-        disc[at + 3] = static_cast<unsigned char>((lba >> 8) & 0xff);
-        disc[at + 4] = static_cast<unsigned char>((lba >> 16) & 0xff);
-        disc[at + 5] = static_cast<unsigned char>((lba >> 24) & 0xff);
-        disc[at + 10] = static_cast<unsigned char>(size & 0xff);
-        disc[at + 11] = static_cast<unsigned char>((size >> 8) & 0xff);
-        disc[at + 12] = static_cast<unsigned char>((size >> 16) & 0xff);
-        disc[at + 13] = static_cast<unsigned char>((size >> 24) & 0xff);
+        for (int i = 0; i < 4; ++i) {
+            disc[at + 2 + i] = static_cast<unsigned char>((lba >> (8 * i)) & 0xff);
+            disc[at + 6 + i] = static_cast<unsigned char>((lba >> (8 * (3 - i))) & 0xff);
+            disc[at + 10 + i] = static_cast<unsigned char>((size >> (8 * i)) & 0xff);
+            disc[at + 14 + i] = static_cast<unsigned char>((size >> (8 * (3 - i))) & 0xff);
+        }
         disc[at + 25] = flags;
         disc[at + 32] = static_cast<unsigned char>(name.size());
         for (size_t i = 0; i < name.size(); ++i) disc[at + 33 + i] = static_cast<unsigned char>(name[i]);
@@ -158,10 +156,11 @@ int main() {
     std::copy(sfoFixture.begin(), sfoFixture.end(), disc.begin() + sfoOffset);
     // Update the ISO directory record with the exact SFO length.
     const size_t sfoRecord = gameAt + 68;
-    disc[sfoRecord + 10] = static_cast<unsigned char>(sfoFixture.size() & 0xff);
-    disc[sfoRecord + 11] = static_cast<unsigned char>((sfoFixture.size() >> 8) & 0xff);
-    disc[sfoRecord + 12] = static_cast<unsigned char>((sfoFixture.size() >> 16) & 0xff);
-    disc[sfoRecord + 13] = static_cast<unsigned char>((sfoFixture.size() >> 24) & 0xff);
+    const uint32_t fixtureSize = static_cast<uint32_t>(sfoFixture.size());
+    for (int i = 0; i < 4; ++i) {
+        disc[sfoRecord + 10 + i] = static_cast<unsigned char>((fixtureSize >> (8 * i)) & 0xff);
+        disc[sfoRecord + 14 + i] = static_cast<unsigned char>((fixtureSize >> (8 * (3 - i))) & 0xff);
+    }
     spx3::ParamSfoMetadata isoMetadata;
     const bool parsedIsoMetadata = spx3::ReadPs3ParamSfoMetadataFromIso(
         [&disc](uint64_t offset, size_t size, std::vector<unsigned char>& out) {
