@@ -24,7 +24,7 @@ enum Command : UINT {
     CMD_IO_SETTINGS, CMD_SYSTEM_SETTINGS, CMD_GRAPHICS_SETTINGS, CMD_INPUT_SETTINGS,
     CMD_GUI_SETTINGS, CMD_SHORTCUTS, CMD_USERS = 2070, CMD_SAVES, CMD_TROPHIES,
     CMD_SAVESTATES, CMD_PATCHES, CMD_CHEATS, CMD_LOG_VIEWER = 2090,
-    CMD_MEMORY_VIEWER, CMD_REFRESH, CMD_LIST_VIEW, CMD_GRID_VIEW, CMD_ABOUT
+    CMD_MEMORY_VIEWER, CMD_REFRESH, CMD_LIST_VIEW, CMD_GRID_VIEW, CMD_TOGGLE_FAVORITE, CMD_ABOUT
 };
 
 HWND g_main = nullptr, g_list = nullptr, g_status = nullptr;
@@ -39,6 +39,17 @@ void NotReady(const wchar_t* feature) {
     message += feature;
     message += L"」está no menu do SPX3, mas a função ainda depende da implementação do emulador.";
     MessageBoxW(g_main, message.c_str(), L"SPX3 - Em desenvolvimento", MB_OK | MB_ICONINFORMATION);
+}
+std::wstring FavoriteKey(const std::wstring& path) {
+    unsigned long long hash = 1469598103934665603ULL;
+    for (wchar_t ch : path) { hash ^= static_cast<unsigned long long>(ch); hash *= 1099511628211ULL; }
+    wchar_t key[32]{};
+    swprintf_s(key, L"Game_%016llX", hash);
+    return key;
+}
+bool IsFavorite(const std::wstring& path) {
+    const std::wstring key = FavoriteKey(path);
+    return GetPrivateProfileIntW(L"Favorites", key.c_str(), 0, kSettingsFile) != 0;
 }
 void SaveGameFolder() {
     WritePrivateProfileStringW(L"Library", L"GameFolder", g_game_folder.c_str(), kSettingsFile);
@@ -84,6 +95,7 @@ void RefreshLibrary() {
             const wchar_t* kind = validFolder ? L"Jogo em pasta" : (iso ? L"Imagem ISO" : L"Pacote PKG");
             ListView_SetItemText(g_list, row, 1, const_cast<LPWSTR>(kind));
             ListView_SetItemText(g_list, row, 2, const_cast<LPWSTR>(L"Detectado - não inicializável"));
+            ListView_SetItemText(g_list, row, 3, const_cast<LPWSTR>(IsFavorite(fullPath) ? L"Sim" : L"Não"));
             ++row;
         } while (FindNextFileW(find, &data));
         FindClose(find);
@@ -171,6 +183,7 @@ HMENU MakeMenuBar() {
     AddMenuItem(view, CMD_LIST_VIEW, L"Visualização em lista");
     AddMenuItem(view, CMD_GRID_VIEW, L"Visualização em grade");
     AddMenuItem(view, CMD_REFRESH, L"Atualizar biblioteca");
+    AddMenuItem(view, CMD_TOGGLE_FAVORITE, L"Alternar favorito do item selecionado");
     AppendMenuW(bar, MF_POPUP, reinterpret_cast<UINT_PTR>(view), L"Visualizar");
 
     HMENU help = CreatePopupMenu();
@@ -210,6 +223,20 @@ void HandleCommand(UINT id) {
     case CMD_LOG_VIEWER: case CMD_MEMORY_VIEWER: NotReady(L"Ferramenta de diagnóstico"); break;
     case CMD_REFRESH: RefreshLibrary(); break;
     case CMD_LIST_VIEW: case CMD_GRID_VIEW: NotReady(L"Modos de visualização"); break;
+    case CMD_TOGGLE_FAVORITE: {
+        const int selected = ListView_GetNextItem(g_list, -1, LVNI_SELECTED);
+        if (selected < 0 || static_cast<size_t>(selected) >= g_game_paths.size()) {
+            MessageBoxW(g_main, L"Selecione um jogo válido na biblioteca.", L"SPX3", MB_OK | MB_ICONINFORMATION);
+            break;
+        }
+        const std::wstring path = g_game_paths[static_cast<size_t>(selected)];
+        const std::wstring key = FavoriteKey(path);
+        const bool favorite = IsFavorite(path);
+        WritePrivateProfileStringW(L"Favorites", key.c_str(), favorite ? L"0" : L"1", kSettingsFile);
+        RefreshLibrary();
+        SetStatus(favorite ? L"Jogo removido dos favoritos." : L"Jogo adicionado aos favoritos.");
+        break;
+    }
     case CMD_ABOUT:
         MessageBoxW(g_main, L"SPX3\nEmulador experimental de PlayStation 3 para Windows.\n\nInterface inicial em desenvolvimento.", L"Sobre o SPX3", MB_OK | MB_ICONINFORMATION);
         break;
@@ -246,7 +273,8 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             LVCOLUMNW col{}; col.mask = LVCF_TEXT | LVCF_WIDTH;
             col.pszText = const_cast<LPWSTR>(L"Nome do jogo"); col.cx = 300; ListView_InsertColumn(g_list, 0, &col);
             col.pszText = const_cast<LPWSTR>(L"Serial"); col.cx = 130; ListView_InsertColumn(g_list, 1, &col);
-            col.pszText = const_cast<LPWSTR>(L"Estado"); col.cx = 180; ListView_InsertColumn(g_list, 2, &col);
+            col.pszText = const_cast<LPWSTR>(L"Estado"); col.cx = 220; ListView_InsertColumn(g_list, 2, &col);
+            col.pszText = const_cast<LPWSTR>(L"Favorito"); col.cx = 90; ListView_InsertColumn(g_list, 3, &col);
         }
         LoadSettings();
         g_status = CreateWindowExW(0, STATUSCLASSNAMEW, L"SPX3 v0.1b | Emulador ainda não executa jogos",
