@@ -110,7 +110,7 @@ std::wstring Utf8ToWide(const std::string& value) {
     if (value.empty()) return {};
     const int n = MultiByteToWideChar(CP_UTF8, 0, value.c_str(), static_cast<int>(value.size()), nullptr, 0);
     if (n <= 0) return std::wstring(value.begin(), value.end());
-    std::wstring out(static_cast<size_t>(n), L'\\0');
+    std::wstring out(static_cast<size_t>(n), L'\0');
     MultiByteToWideChar(CP_UTF8, 0, value.c_str(), static_cast<int>(value.size()), &out[0], n);
     return out;
 }
