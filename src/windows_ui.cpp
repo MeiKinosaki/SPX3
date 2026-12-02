@@ -21,6 +21,7 @@
 #include <cwctype>
 #include <shlobj.h>
 #include <wincodec.h>
+#include <winhttp.h>
 #include "param_sfo.h"
 
 #pragma comment(lib, "comctl32.lib")
@@ -42,7 +43,7 @@ enum Command : UINT {
     CMD_IO_SETTINGS, CMD_SYSTEM_SETTINGS, CMD_GRAPHICS_SETTINGS, CMD_INPUT_SETTINGS,
     CMD_GUI_SETTINGS, CMD_SHORTCUTS, CMD_USERS = 2070, CMD_SAVES, CMD_TROPHIES,
     CMD_SAVESTATES, CMD_PATCHES, CMD_CHEATS, CMD_LOG_VIEWER = 2090,
-    CMD_MEMORY_VIEWER, CMD_REFRESH, CMD_LIST_VIEW, CMD_GRID_VIEW, CMD_TOGGLE_FAVORITE, CMD_FILTER_ALL, CMD_FILTER_FAVORITES, CMD_ABOUT, CMD_GAME_PROPERTIES
+    CMD_MEMORY_VIEWER, CMD_REFRESH, CMD_LIST_VIEW, CMD_GRID_VIEW, CMD_TOGGLE_FAVORITE, CMD_FILTER_ALL, CMD_FILTER_FAVORITES, CMD_ABOUT, CMD_GAME_PROPERTIES, CMD_DOWNLOAD_COVER
 };
 
 HWND g_main = nullptr, g_list = nullptr, g_status = nullptr, g_search = nullptr;
@@ -205,6 +206,81 @@ HBITMAP LoadCoverBitmap(const std::wstring& path) {
     decoder->Release();
     return result;
 }
+bool DownloadCoverForSelectedGame() {
+    if (g_game_folder.empty()) return false;
+    const int selected = ListView_GetNextItem(g_list, -1, LVNI_SELECTED);
+    if (selected < 0 || static_cast<size_t>(selected) >= g_game_paths.size()) {
+        SetStatus(L"Selecione um jogo com Title ID para baixar a capa.");
+        return false;
+    }
+    wchar_t serialBuffer[128]{};
+    ListView_GetItemText(g_list, selected, 2, serialBuffer, 128);
+    const std::wstring serial = serialBuffer;
+    if (serial.empty() || serial.find(L"-") == std::wstring::npos) {
+        SetStatus(L"O item selecionado não possui Title ID válido.");
+        return false;
+    }
+    if (!g_wic_factory) {
+        SetStatus(L"Decodificador de imagens indisponível.");
+        return false;
+    }
+    const std::wstring coverDir = g_game_folder + L"\\covers";
+    CreateDirectoryW(coverDir.c_str(), nullptr);
+    const std::wstring finalPath = coverDir + L"\\" + serial + L".jpg";
+    const std::wstring tempPath = finalPath + L".download";
+    const std::wstring urlPath = L"/ps3/cover/US/" + serial + L".jpg";
+
+    HINTERNET session = WinHttpOpen(L"SPX3/0.1", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+        WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+    if (!session) { SetStatus(L"Não foi possível iniciar a conexão HTTPS."); return false; }
+    WinHttpSetTimeouts(session, 4000, 4000, 5000, 5000);
+    HINTERNET connection = WinHttpConnect(session, L"art.gametdb.com", INTERNET_DEFAULT_HTTPS_PORT, 0);
+    HINTERNET request = connection ? WinHttpOpenRequest(connection, L"GET", urlPath.c_str(),
+        nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE) : nullptr;
+    bool ok = request && WinHttpSendRequest(request, WINHTTP_NO_ADDITIONAL_HEADERS, 0,
+        WINHTTP_NO_REQUEST_DATA, 0, 0, 0) && WinHttpReceiveResponse(request, nullptr);
+    DWORD status = 0, statusSize = sizeof(status);
+    if (ok) ok = WinHttpQueryHeaders(request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+        WINHTTP_HEADER_NAME_BY_INDEX, &status, &statusSize, WINHTTP_NO_HEADER_INDEX) && status == 200;
+
+    std::vector<BYTE> bytes;
+    while (ok) {
+        DWORD available = 0;
+        if (!WinHttpQueryDataAvailable(request, &available)) { ok = false; break; }
+        if (available == 0) break;
+        if (bytes.size() + available > 5U * 1024U * 1024U) { ok = false; break; }
+        const size_t offset = bytes.size();
+        bytes.resize(offset + available);
+        DWORD received = 0;
+        if (!WinHttpReadData(request, bytes.data() + offset, available, &received)) { ok = false; break; }
+        bytes.resize(offset + received);
+        if (received == 0) break;
+    }
+    if (request) WinHttpCloseHandle(request);
+    if (connection) WinHttpCloseHandle(connection);
+    WinHttpCloseHandle(session);
+    if (ok && bytes.size() >= 4) {
+        std::ofstream out(tempPath, std::ios::binary | std::ios::trunc);
+        out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+        ok = static_cast<bool>(out);
+    } else ok = false;
+
+    if (ok) {
+        HBITMAP check = LoadCoverBitmap(tempPath);
+        ok = check != nullptr;
+        if (check) DeleteObject(check);
+    }
+    if (ok) ok = MoveFileExW(tempPath.c_str(), finalPath.c_str(), MOVEFILE_REPLACE_EXISTING) != FALSE;
+    if (!ok) DeleteFileW(tempPath.c_str());
+    if (ok) {
+        RefreshLibrary();
+        SetStatus(L"Capa baixada e validada; armazenada no cache local.");
+    } else {
+        SetStatus(L"Download indisponível, capa não encontrada ou imagem inválida.");
+    }
+    return ok;
+}
+
 int FindCoverImage(const std::wstring& gamePath, const std::wstring& serial) {
     if (!g_cover_images) return 0;
     std::vector<std::wstring> candidates;
@@ -390,6 +466,7 @@ HMENU MakeMenuBar() {
     AddMenuItem(view, CMD_GRID_VIEW, L"Visualização em grade");
     AddMenuItem(view, CMD_REFRESH, L"Atualizar biblioteca");
     AddMenuItem(view, CMD_GAME_PROPERTIES, L"Propriedades do jogo selecionado...");
+    AddMenuItem(view, CMD_DOWNLOAD_COVER, L"Baixar capa do jogo selecionado...");
     AddMenuItem(view, CMD_TOGGLE_FAVORITE, L"Alternar favorito do item selecionado");
     AddMenuItem(view, CMD_FILTER_ALL, L"Mostrar todos os jogos");
     AddMenuItem(view, CMD_FILTER_FAVORITES, L"Mostrar somente favoritos");
@@ -432,6 +509,7 @@ void HandleCommand(UINT id) {
     case CMD_LOG_VIEWER: case CMD_MEMORY_VIEWER: NotReady(L"Ferramenta de diagnóstico"); break;
     case CMD_REFRESH: RefreshLibrary(); break;
     case CMD_GAME_PROPERTIES: ShowSelectedGameProperties(); break;
+    case CMD_DOWNLOAD_COVER: DownloadCoverForSelectedGame(); break;
     case CMD_LIST_VIEW: SetLibraryView(false); break;
     case CMD_GRID_VIEW: SetLibraryView(true); break;
     case CMD_FILTER_ALL:
