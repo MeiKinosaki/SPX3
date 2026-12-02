@@ -43,6 +43,14 @@ void NotReady(const wchar_t* feature) {
 void SaveGameFolder() {
     WritePrivateProfileStringW(L"Library", L"GameFolder", g_game_folder.c_str(), kSettingsFile);
 }
+bool IsPS3GameFolder(const std::wstring& folder) {
+    const std::wstring gameDir = folder + L"\\\\PS3_GAME";
+    const std::wstring discFile = folder + L"\\\\PS3_DISC.SFB";
+    const DWORD gameAttr = GetFileAttributesW(gameDir.c_str());
+    const DWORD discAttr = GetFileAttributesW(discFile.c_str());
+    return (gameAttr != INVALID_FILE_ATTRIBUTES && (gameAttr & FILE_ATTRIBUTE_DIRECTORY)) ||
+           (discAttr != INVALID_FILE_ATTRIBUTES && !(discAttr & FILE_ATTRIBUTE_DIRECTORY));
+}
 void RefreshLibrary() {
     if (!g_list) return;
     ListView_DeleteAllItems(g_list);
@@ -65,12 +73,16 @@ void RefreshLibrary() {
             const bool directory = (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
             const std::wstring name = data.cFileName;
             const bool iso = name.size() >= 4 && _wcsicmp(name.c_str() + name.size() - 4, L".iso") == 0;
-            if (!directory && !iso) continue;
+            const bool pkg = name.size() >= 4 && _wcsicmp(name.c_str() + name.size() - 4, L".pkg") == 0;
+            const std::wstring fullPath = g_game_folder + L"\\\\" + name;
+            const bool validFolder = directory && IsPS3GameFolder(fullPath);
+            if (!validFolder && !iso && !pkg) continue;
             g_game_paths.push_back(g_game_folder + L"\\" + name);
             LVITEMW item{}; item.mask = LVIF_TEXT; item.iItem = row;
             item.pszText = const_cast<LPWSTR>(name.c_str());
             ListView_InsertItem(g_list, &item);
-            ListView_SetItemText(g_list, row, 1, const_cast<LPWSTR>(directory ? L"Pasta" : L"ISO"));
+            const wchar_t* kind = validFolder ? L"Jogo em pasta" : (iso ? L"Imagem ISO" : L"Pacote PKG");
+            ListView_SetItemText(g_list, row, 1, const_cast<LPWSTR>(kind));
             ListView_SetItemText(g_list, row, 2, const_cast<LPWSTR>(L"Detectado - não inicializável"));
             ++row;
         } while (FindNextFileW(find, &data));
