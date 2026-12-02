@@ -61,7 +61,7 @@ int main() {
     const auto bad = spx3::ParseParamSfo(truncated);
     if (!bad.title.empty() || !bad.title_id.empty()) return EXIT_FAILURE;
     auto invalid_magic = MakeFixture();
-    invalid_magic[0] = 0;
+    invalid_magic[1] = 0;
     if (!spx3::ParseParamSfo(invalid_magic).title.empty()) return EXIT_FAILURE;
     auto invalid_key_table = MakeFixture();
     Put32(invalid_key_table, 8, 0xFFFFFFFFU);
