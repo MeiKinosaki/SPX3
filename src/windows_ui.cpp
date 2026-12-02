@@ -4,6 +4,8 @@
 #include <commdlg.h>
 #include <commctrl.h>
 #include <string>
+#include <vector>
+#include <shlobj.h>
 
 #pragma comment(lib, "comctl32.lib")
 #pragma comment(lib, "comdlg32.lib")
@@ -13,6 +15,7 @@ constexpr wchar_t kClassName[] = L"SPX3MainWindow";
 constexpr int ID_GAME_LIST = 1001;
 constexpr int ID_STATUS = 1002;
 constexpr int ID_TOOLBAR_BASE = 1100;
+constexpr wchar_t kSettingsFile[] = L"SPX3.ini";
 
 enum Command : UINT {
     CMD_BOOT_GAME = 2001, CMD_BOOT_ISO, CMD_ADD_GAME_FOLDER, CMD_INSTALL_PKG,
@@ -25,7 +28,8 @@ enum Command : UINT {
 };
 
 HWND g_main = nullptr, g_list = nullptr, g_status = nullptr;
-std::wstring g_last_path;
+std::wstring g_last_path, g_game_folder;
+std::vector<std::wstring> g_game_paths;
 
 void SetStatus(const wchar_t* message) {
     if (g_status) SetWindowTextW(g_status, message);
@@ -35,6 +39,72 @@ void NotReady(const wchar_t* feature) {
     message += feature;
     message += L"」está no menu do SPX3, mas a função ainda depende da implementação do emulador.";
     MessageBoxW(g_main, message.c_str(), L"SPX3 - Em desenvolvimento", MB_OK | MB_ICONINFORMATION);
+}
+void SaveGameFolder() {
+    WritePrivateProfileStringW(L"Library", L"GameFolder", g_game_folder.c_str(), kSettingsFile);
+}
+void RefreshLibrary() {
+    if (!g_list) return;
+    ListView_DeleteAllItems(g_list);
+    g_game_paths.clear();
+    if (g_game_folder.empty()) {
+        LVITEMW item{}; item.mask = LVIF_TEXT; item.iItem = 0;
+        item.pszText = const_cast<LPWSTR>(L"Nenhuma pasta configurada");
+        ListView_InsertItem(g_list, &item);
+        ListView_SetItemText(g_list, 0, 2, const_cast<LPWSTR>(L"Escolha uma pasta em Arquivo"));
+        SetStatus(L"Biblioteca vazia: adicione uma pasta de jogos.");
+        return;
+    }
+    std::wstring pattern = g_game_folder + L"\\*";
+    WIN32_FIND_DATAW data{};
+    HANDLE find = FindFirstFileW(pattern.c_str(), &data);
+    int row = 0;
+    if (find != INVALID_HANDLE_VALUE) {
+        do {
+            if (wcscmp(data.cFileName, L".") == 0 || wcscmp(data.cFileName, L"..") == 0) continue;
+            const bool directory = (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+            const std::wstring name = data.cFileName;
+            const bool iso = name.size() >= 4 && _wcsicmp(name.c_str() + name.size() - 4, L".iso") == 0;
+            if (!directory && !iso) continue;
+            g_game_paths.push_back(g_game_folder + L"\\" + name);
+            LVITEMW item{}; item.mask = LVIF_TEXT; item.iItem = row;
+            item.pszText = const_cast<LPWSTR>(name.c_str());
+            ListView_InsertItem(g_list, &item);
+            ListView_SetItemText(g_list, row, 1, const_cast<LPWSTR>(directory ? L"Pasta" : L"ISO"));
+            ListView_SetItemText(g_list, row, 2, const_cast<LPWSTR>(L"Detectado - não inicializável"));
+            ++row;
+        } while (FindNextFileW(find, &data));
+        FindClose(find);
+    }
+    if (row == 0) {
+        LVITEMW item{}; item.mask = LVIF_TEXT; item.iItem = 0;
+        item.pszText = const_cast<LPWSTR>(L"Nenhum ISO ou pasta encontrado");
+        ListView_InsertItem(g_list, &item);
+    }
+    std::wstring status = L"Biblioteca: ";
+    status += std::to_wstring(row);
+    status += L" item(ns) detectado(s). Execução de jogos ainda não implementada.";
+    SetStatus(status.c_str());
+}
+void AddGameFolder() {
+    BROWSEINFOW browse{};
+    browse.hwndOwner = g_main;
+    browse.lpszTitle = L"Selecione a pasta que contém jogos ou imagens ISO de PS3";
+    browse.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE;
+    PIDLIST_ABSOLUTE pidl = SHBrowseForFolderW(&browse);
+    if (!pidl) return;
+    wchar_t path[MAX_PATH] = {};
+    const bool ok = SHGetPathFromIDListW(pidl, path) != FALSE;
+    CoTaskMemFree(pidl);
+    if (!ok) return;
+    g_game_folder = path;
+    SaveGameFolder();
+    RefreshLibrary();
+}
+void LoadSettings() {
+    wchar_t path[MAX_PATH] = {};
+    GetPrivateProfileStringW(L"Library", L"GameFolder", L"", path, MAX_PATH, kSettingsFile);
+    g_game_folder = path;
 }
 void AddMenuItem(HMENU menu, UINT id, const wchar_t* label) {
     AppendMenuW(menu, MF_STRING, id, label);
@@ -114,7 +184,7 @@ void OpenGameFile() {
 void HandleCommand(UINT id) {
     switch (id) {
     case CMD_BOOT_GAME: case CMD_BOOT_ISO: OpenGameFile(); break;
-    case CMD_ADD_GAME_FOLDER: NotReady(L"Biblioteca e varredura de pastas"); break;
+    case CMD_ADD_GAME_FOLDER: AddGameFolder(); break;
     case CMD_INSTALL_PKG: NotReady(L"Instalador PKG"); break;
     case CMD_INSTALL_FIRMWARE: NotReady(L"Instalador de firmware"); break;
     case CMD_EXIT: DestroyWindow(g_main); break;
@@ -126,7 +196,7 @@ void HandleCommand(UINT id) {
     case CMD_USERS: case CMD_SAVES: case CMD_TROPHIES: case CMD_SAVESTATES:
     case CMD_PATCHES: case CMD_CHEATS: NotReady(L"Gerenciador"); break;
     case CMD_LOG_VIEWER: case CMD_MEMORY_VIEWER: NotReady(L"Ferramenta de diagnóstico"); break;
-    case CMD_REFRESH: SetStatus(L"Biblioteca ainda não implementada."); break;
+    case CMD_REFRESH: RefreshLibrary(); break;
     case CMD_LIST_VIEW: case CMD_GRID_VIEW: NotReady(L"Modos de visualização"); break;
     case CMD_ABOUT:
         MessageBoxW(g_main, L"SPX3\nEmulador experimental de PlayStation 3 para Windows.\n\nInterface inicial em desenvolvimento.", L"Sobre o SPX3", MB_OK | MB_ICONINFORMATION);
@@ -165,14 +235,12 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             col.pszText = const_cast<LPWSTR>(L"Nome do jogo"); col.cx = 300; ListView_InsertColumn(g_list, 0, &col);
             col.pszText = const_cast<LPWSTR>(L"Serial"); col.cx = 130; ListView_InsertColumn(g_list, 1, &col);
             col.pszText = const_cast<LPWSTR>(L"Estado"); col.cx = 180; ListView_InsertColumn(g_list, 2, &col);
-            LVITEMW item{}; item.mask = LVIF_TEXT; item.iItem = 0;
-            item.pszText = const_cast<LPWSTR>(L"Nenhum jogo carregado");
-            ListView_InsertItem(g_list, &item);
-            ListView_SetItemText(g_list, 0, 2, const_cast<LPWSTR>(L"Aguardando biblioteca"));
         }
+        LoadSettings();
         g_status = CreateWindowExW(0, STATUSCLASSNAMEW, L"SPX3 v0.1b | Emulador ainda não executa jogos",
             WS_CHILD | WS_VISIBLE | SBARS_SIZEGRIP, 0, 0, 0, 0, hwnd,
             reinterpret_cast<HMENU>(ID_STATUS), GetModuleHandleW(nullptr), nullptr);
+        RefreshLibrary();
         return 0;
     }
     case WM_SIZE:
