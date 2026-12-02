@@ -18,6 +18,7 @@
 #include <vector>
 #include <fstream>
 #include <cstdint>
+#include <limits>
 #include <cwctype>
 #include <shlobj.h>
 #include <wincodec.h>
@@ -130,6 +131,18 @@ std::wstring Utf8ToWide(const std::string& value) {
     MultiByteToWideChar(CP_UTF8, 0, value.c_str(), static_cast<int>(value.size()), &out[0], n);
     return out;
 }
+bool ReadIsoBytesAt(const std::wstring& path, uint64_t offset, size_t length,
+                    std::vector<unsigned char>& output) {
+    if (length > 64U * 1024U * 1024U ||
+        offset > static_cast<uint64_t>((std::numeric_limits<int64_t>::max)())) return false;
+    std::ifstream in(path, std::ios::binary);
+    if (!in) return false;
+    in.seekg(static_cast<std::streamoff>(offset), std::ios::beg);
+    if (!in) return false;
+    output.resize(length);
+    if (length) in.read(reinterpret_cast<char*>(output.data()), static_cast<std::streamsize>(length));
+    return static_cast<size_t>(in.gcount()) == length;
+}
 spx3::Ps3IsoInspection InspectIsoFile(const std::wstring& path) {
     std::ifstream in(path, std::ios::binary | std::ios::ate);
     if (!in) {
@@ -148,7 +161,7 @@ spx3::Ps3IsoInspection InspectIsoFile(const std::wstring& path) {
         imageSize, spx3::kPs3IsoProbeSectors * spx3::kPs3IsoSectorSize));
     std::vector<unsigned char> probe(probeSize);
     in.seekg(0, std::ios::beg);
-    if (probeSize != 0) in.read(reinterpret_cast<char*>(probe.data()), static_cast<std::streamsize>(probeSize));
+    if (probeSize) in.read(reinterpret_cast<char*>(probe.data()), static_cast<std::streamsize>(probeSize));
     if (!in && !in.eof()) {
         spx3::Ps3IsoInspection result;
         result.image_size = imageSize;
@@ -157,6 +170,7 @@ spx3::Ps3IsoInspection InspectIsoFile(const std::wstring& path) {
     }
     return spx3::InspectPs3Iso(probe, imageSize);
 }
+
 GameMetadata ReadParamSfo(const std::wstring& gameFolder) {
     GameMetadata meta;
     const size_t slash = gameFolder.find_last_of(L"\\/");
@@ -468,6 +482,18 @@ void ShowSelectedGameProperties() {
         _wcsicmp(filename.c_str() + filename.size() - 4, L".iso") == 0;
     if (isoFile) {
         const auto inspection = InspectIsoFile(path);
+        spx3::IsoFileEntry paramSfoEntry;
+        const bool hasParamSfo = spx3::FindPs3ParamSfoInIso(
+            [&path](uint64_t offset, size_t size, std::vector<unsigned char>& out) {
+                return ReadIsoBytesAt(path, offset, size, out);
+            },
+            inspection.image_size, paramSfoEntry);
+        if (hasParamSfo) {
+            details += L"\nPARAM.SFO interno: encontrado";
+            details += L"\nTamanho do arquivo: " + std::to_wstring(paramSfoEntry.size) + L" bytes";
+        } else {
+            details += L"\nPARAM.SFO interno: não encontrado (ou ISO 9660 não suportado)";
+        }
         const wchar_t* filesystem = inspection.filesystem == spx3::Ps3IsoFilesystem::Udf
             ? L"UDF" : (inspection.filesystem == spx3::Ps3IsoFilesystem::Iso9660 ? L"ISO 9660" : L"Não identificado");
         details += L"\nSistema de arquivos: ";
