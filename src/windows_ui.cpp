@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <cwctype>
 #include <shlobj.h>
+#include "param_sfo.h"
 
 #pragma comment(lib, "comctl32.lib")
 #pragma comment(lib, "comdlg32.lib")
@@ -70,19 +71,12 @@ bool IsPS3GameFolder(const std::wstring& folder) {
 }
 
 struct GameMetadata { std::wstring title; std::wstring serial; };
-uint16_t ReadU16(const std::vector<unsigned char>& b, size_t p) {
-    return static_cast<uint16_t>(b[p] | (b[p + 1] << 8));
-}
-uint32_t ReadU32(const std::vector<unsigned char>& b, size_t p) {
-    return static_cast<uint32_t>(b[p] | (b[p+1] << 8) | (b[p+2] << 16) | (b[p+3] << 24));
-}
 std::wstring Utf8ToWide(const std::string& value) {
     if (value.empty()) return {};
-    const int n = MultiByteToWideChar(CP_UTF8, 0, value.c_str(), -1, nullptr, 0);
-    if (n <= 1) return std::wstring(value.begin(), value.end());
+    const int n = MultiByteToWideChar(CP_UTF8, 0, value.c_str(), static_cast<int>(value.size()), nullptr, 0);
+    if (n <= 0) return std::wstring(value.begin(), value.end());
     std::wstring out(static_cast<size_t>(n), L'\\0');
-    MultiByteToWideChar(CP_UTF8, 0, value.c_str(), -1, &out[0], n);
-    out.resize(static_cast<size_t>(n - 1));
+    MultiByteToWideChar(CP_UTF8, 0, value.c_str(), static_cast<int>(value.size()), &out[0], n);
     return out;
 }
 GameMetadata ReadParamSfo(const std::wstring& gameFolder) {
@@ -90,28 +84,12 @@ GameMetadata ReadParamSfo(const std::wstring& gameFolder) {
     const std::wstring file = gameFolder + L"\\PS3_GAME\\PARAM.SFO";
     std::ifstream in(file, std::ios::binary);
     if (!in) return meta;
-    std::vector<unsigned char> b((std::istreambuf_iterator<char>(in)), {});
-    if (b.size() < 20 || ReadU32(b, 0) != 0x46535000U) return meta;
-    const uint32_t keyTable = ReadU32(b, 8), dataTable = ReadU32(b, 12);
-    const uint32_t count = ReadU32(b, 16);
-    if (count > 4096 || keyTable >= b.size() || dataTable >= b.size()) return meta;
-    for (uint32_t i = 0; i < count; ++i) {
-        const size_t e = 20 + static_cast<size_t>(i) * 16;
-        if (e + 16 > b.size()) break;
-        const uint16_t keyOff = ReadU16(b, e);
-        const uint32_t len = ReadU32(b, e + 4), dataOff = ReadU32(b, e + 12);
-        const size_t kp = static_cast<size_t>(keyTable) + keyOff;
-        const size_t dp = static_cast<size_t>(dataTable) + dataOff;
-        if (kp >= b.size() || dp > b.size() || len > b.size() - dp) continue;
-        std::string key, value;
-        for (size_t p = kp; p < b.size() && b[p] != 0; ++p) key.push_back(static_cast<char>(b[p]));
-        for (size_t p = dp; p < dp + len && b[p] != 0; ++p) value.push_back(static_cast<char>(b[p]));
-        if (key == "TITLE") meta.title = Utf8ToWide(value);
-        else if (key == "TITLE_ID") meta.serial = Utf8ToWide(value);
-    }
+    std::vector<unsigned char> bytes((std::istreambuf_iterator<char>(in)), {});
+    const auto parsed = spx3::ParseParamSfo(bytes);
+    meta.title = Utf8ToWide(parsed.title);
+    meta.serial = Utf8ToWide(parsed.title_id);
     return meta;
 }
-
 std::wstring Lower(std::wstring value) {
     for (wchar_t& ch : value) ch = static_cast<wchar_t>(towlower(ch));
     return value;
