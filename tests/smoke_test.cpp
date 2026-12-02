@@ -1,5 +1,6 @@
 #include "param_sfo.h"
 #include "ps3_iso.h"
+#include "ps3_iso_metadata.h"
 #include <cstdlib>
 #include <string>
 #include <vector>
@@ -148,5 +149,28 @@ int main() {
     auto brokenRead = spx3::FindPs3ParamSfoInIso(
         [](uint64_t, size_t, std::vector<unsigned char>&) { return false; }, disc.size(), sfoEntry);
     if (brokenRead) return EXIT_FAILURE;
+
+    // Parse real PARAM.SFO fixture bytes reached through the ISO directory tree.
+    const auto sfoFixture = MakeFixture();
+    if (sfoFixture.size() > spx3::kPs3IsoSectorSize) return EXIT_FAILURE;
+    const size_t sfoOffset = 20 * spx3::kPs3IsoSectorSize;
+    std::copy(sfoFixture.begin(), sfoFixture.end(), disc.begin() + sfoOffset);
+    // Update the ISO directory record with the exact SFO length.
+    const size_t sfoRecord = gameAt + 2 * 34;
+    disc[sfoRecord + 10] = static_cast<unsigned char>(sfoFixture.size() & 0xff);
+    disc[sfoRecord + 11] = static_cast<unsigned char>((sfoFixture.size() >> 8) & 0xff);
+    disc[sfoRecord + 12] = static_cast<unsigned char>((sfoFixture.size() >> 16) & 0xff);
+    disc[sfoRecord + 13] = static_cast<unsigned char>((sfoFixture.size() >> 24) & 0xff);
+    spx3::ParamSfoMetadata isoMetadata;
+    const bool parsedIsoMetadata = spx3::ReadPs3ParamSfoMetadataFromIso(
+        [&disc](uint64_t offset, size_t size, std::vector<unsigned char>& out) {
+            if (offset > disc.size() || size > disc.size() - static_cast<size_t>(offset)) return false;
+            out.assign(disc.begin() + static_cast<size_t>(offset),
+                       disc.begin() + static_cast<size_t>(offset) + size);
+            return true;
+        }, disc.size(), isoMetadata);
+    if (!parsedIsoMetadata || isoMetadata.title != "Sample PS3 Game" ||
+        isoMetadata.title_id != "BLUS12345" || isoMetadata.app_version != "01.02")
+        return EXIT_FAILURE;
     return EXIT_SUCCESS;
 }
