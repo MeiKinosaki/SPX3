@@ -3,6 +3,7 @@
 #include "ps3_iso_metadata.h"
 #include <algorithm>
 #include <cstdlib>
+#include <cstdio>
 #include <string>
 #include <vector>
 
@@ -155,7 +156,7 @@ int main() {
     const size_t sfoOffset = 20 * spx3::kPs3IsoSectorSize;
     std::copy(sfoFixture.begin(), sfoFixture.end(), disc.begin() + sfoOffset);
     // Update the ISO directory record with the exact SFO length.
-    const size_t sfoRecord = gameAt;
+    const size_t sfoRecord = gameAt + 68;
     const uint32_t fixtureSize = static_cast<uint32_t>(sfoFixture.size());
     for (int i = 0; i < 4; ++i) {
         disc[sfoRecord + 10 + i] = static_cast<unsigned char>((fixtureSize >> (8 * i)) & 0xff);
@@ -170,7 +171,11 @@ int main() {
             return true;
         }, disc.size(), isoMetadata);
     if (!parsedIsoMetadata || isoMetadata.title != "Sample PS3 Game" ||
-        isoMetadata.title_id != "BLUS12345" || isoMetadata.app_version != "01.02")
+        isoMetadata.title_id != "BLUS12345" || isoMetadata.app_version != "01.02") {
+        std::fprintf(stderr, "ISO SFO metadata test failed: parsed=%d title='%s' id='%s' version='%s'\\n",
+            parsedIsoMetadata ? 1 : 0, isoMetadata.title.c_str(),
+            isoMetadata.title_id.c_str(), isoMetadata.app_version.c_str());
         return EXIT_FAILURE;
+    }
     return EXIT_SUCCESS;
 }
