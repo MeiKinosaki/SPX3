@@ -28,6 +28,7 @@
 #include <utility>
 #include "param_sfo.h"
 #include "ps3_iso.h"
+#include "ps3_iso_metadata.h"
 
 #pragma comment(lib, "comctl32.lib")
 #pragma comment(lib, "comdlg32.lib")
