@@ -488,11 +488,11 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         }
         g_search = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"",
             WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL,
-            600, 6, 300, 24, hwnd, reinterpret_cast<HMENU>(ID_SEARCH), GetModuleHandleW(nullptr), nullptr);
+            600, 6, 300, 24, hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_SEARCH)), GetModuleHandleW(nullptr), nullptr);
         SendMessageW(g_search, EM_SETCUEBANNER, TRUE, reinterpret_cast<LPARAM>(L"Pesquisar jogo ou serial..."));
         g_list = CreateWindowExW(WS_EX_CLIENTEDGE, WC_LISTVIEWW, L"",
             WS_CHILD | WS_VISIBLE | LVS_REPORT | LVS_SINGLESEL,
-            8, 48, 800, 420, hwnd, reinterpret_cast<HMENU>(ID_GAME_LIST), GetModuleHandleW(nullptr), nullptr);
+            8, 48, 800, 420, hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_GAME_LIST)), GetModuleHandleW(nullptr), nullptr);
         if (g_list) {
             ListView_SetExtendedListViewStyle(g_list, LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER);
             LVCOLUMNW col{}; col.mask = LVCF_TEXT | LVCF_WIDTH;
@@ -515,7 +515,7 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         }
         g_status = CreateWindowExW(0, STATUSCLASSNAMEW, L"SPX3 v0.1b | Emulador ainda não executa jogos",
             WS_CHILD | WS_VISIBLE | SBARS_SIZEGRIP, 0, 0, 0, 0, hwnd,
-            reinterpret_cast<HMENU>(ID_STATUS), GetModuleHandleW(nullptr), nullptr);
+            reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_STATUS)), GetModuleHandleW(nullptr), nullptr);
         SetLibraryView(g_grid_view);
         RefreshLibrary();
         return 0;
