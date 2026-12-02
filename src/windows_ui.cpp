@@ -37,9 +37,26 @@ std::wstring g_search_text;
 std::wstring g_last_path, g_game_folder;
 std::vector<std::wstring> g_game_paths;
 int g_library_filter = 0;
+bool g_grid_view = false;
 
 void SetStatus(const wchar_t* message) {
     if (g_status) SetWindowTextW(g_status, message);
+}
+void SetLibraryView(bool grid) {
+    g_grid_view = grid;
+    if (g_list) {
+        LONG_PTR style = GetWindowLongPtrW(g_list, GWL_STYLE);
+        style = (style & ~static_cast<LONG_PTR>(LVS_TYPEMASK)) |
+            static_cast<LONG_PTR>(grid ? LVS_ICON : LVS_REPORT);
+        SetWindowLongPtrW(g_list, GWL_STYLE, style);
+        SetWindowPos(g_list, nullptr, 0, 0, 0, 0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+        if (grid) ListView_SetIconSpacing(g_list, 190, 96);
+    }
+    WritePrivateProfileStringW(L"Library", L"GridView", grid ? L"1" : L"0", kSettingsFile);
+    SetStatus(grid
+        ? L"Visualização em grade básica ativa; capas ainda não implementadas."
+        : L"Visualização em lista ativa.");
 }
 void NotReady(const wchar_t* feature) {
     std::wstring message = L"「";
@@ -199,6 +216,7 @@ void LoadSettings() {
     wchar_t path[MAX_PATH] = {};
     GetPrivateProfileStringW(L"Library", L"GameFolder", L"", path, MAX_PATH, kSettingsFile);
     g_game_folder = path;
+    g_grid_view = GetPrivateProfileIntW(L"Library", L"GridView", 0, kSettingsFile) != 0;
 }
 void AddMenuItem(HMENU menu, UINT id, const wchar_t* label) {
     AppendMenuW(menu, MF_STRING, id, label);
@@ -296,7 +314,8 @@ void HandleCommand(UINT id) {
     case CMD_LOG_VIEWER: case CMD_MEMORY_VIEWER: NotReady(L"Ferramenta de diagnóstico"); break;
     case CMD_REFRESH: RefreshLibrary(); break;
     case CMD_GAME_PROPERTIES: ShowSelectedGameProperties(); break;
-    case CMD_LIST_VIEW: case CMD_GRID_VIEW: NotReady(L"Modos de visualização"); break;
+    case CMD_LIST_VIEW: SetLibraryView(false); break;
+    case CMD_GRID_VIEW: SetLibraryView(true); break;
     case CMD_FILTER_ALL:
         g_library_filter = 0;
         RefreshLibrary();
@@ -371,6 +390,7 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         g_status = CreateWindowExW(0, STATUSCLASSNAMEW, L"SPX3 v0.1b | Emulador ainda não executa jogos",
             WS_CHILD | WS_VISIBLE | SBARS_SIZEGRIP, 0, 0, 0, 0, hwnd,
             reinterpret_cast<HMENU>(ID_STATUS), GetModuleHandleW(nullptr), nullptr);
+        SetLibraryView(g_grid_view);
         RefreshLibrary();
         return 0;
     }
