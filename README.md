@@ -18,10 +18,10 @@ The initial native Win32 GUI is being developed with an RPCS3-inspired organizat
 - Configuration: CPU/PPU/SPU, GPU/RSX, graphics, audio, I/O, system, controls, GUI, shortcuts
 - Manage: users, saved data, trophies, save states, patches, cheats
 - Utilities: log and memory viewer menu entries
-- View: list/grid and refresh menu entries
+- View: list/grid menu entries, refresh, favorite toggle, show-all and favorites-only filters
 - Windows library prototype: choose and persist one game folder in `SPX3.ini`; scan its top level for folders containing `PS3_GAME` or `PS3_DISC.SFB`, `.iso` images, and `.pkg` packages; display detected entries and their type.
 
-The library scan is a basic prototype, not full game validation. ISO/PKG parsing, nested folder search, game metadata/serial extraction, covers, favorites, filters, per-game settings, and game boot are not implemented. Most emulator actions and all settings pages remain placeholders. A detected entry is not bootable.
+The library scan is a basic prototype, not full game validation. ISO/PKG parsing, nested folder search, game metadata/serial extraction, covers, per-game settings, and game boot are not implemented. Favorites are stored in `SPX3.ini`, can be toggled for a selected detected item, and can be filtered with all-items/favorites-only views. Most emulator actions and all settings pages remain placeholders. A detected entry is not bootable.
 
 ## Build on Windows
 Requirements: CMake 3.20+ and Visual Studio 2022 C++ workload.
