@@ -483,16 +483,21 @@ void ShowSelectedGameProperties() {
     if (isoFile) {
         const auto inspection = InspectIsoFile(path);
         spx3::IsoFileEntry paramSfoEntry;
-        const bool hasParamSfo = spx3::FindPs3ParamSfoInIso(
+        spx3::ParamSfoMetadata isoMetadata;
+        const bool hasParamSfo = spx3::ReadPs3ParamSfoMetadataFromIso(
             [&path](uint64_t offset, size_t size, std::vector<unsigned char>& out) {
                 return ReadIsoBytesAt(path, offset, size, out);
-            },
-            inspection.image_size, paramSfoEntry);
+            }, inspection.image_size, isoMetadata);
         if (hasParamSfo) {
-            details += L"\nPARAM.SFO interno: encontrado";
-            details += L"\nTamanho do arquivo: " + std::to_wstring(paramSfoEntry.size) + L" bytes";
+            details = L"Nome: " + (isoMetadata.title.empty() ? filename : Utf8ToWide(isoMetadata.title));
+            details += L"\nSerial: " + (isoMetadata.title_id.empty() ? L"Indisponível" : Utf8ToWide(isoMetadata.title_id));
+            details += L"\nCategoria: " + (isoMetadata.category.empty() ? L"Indisponível" : Utf8ToWide(isoMetadata.category));
+            details += L"\nVersão: " + (isoMetadata.app_version.empty() ? L"Indisponível" : Utf8ToWide(isoMetadata.app_version));
+            details += L"\nContent ID: " + (isoMetadata.content_id.empty() ? L"Indisponível" : Utf8ToWide(isoMetadata.content_id));
+            details += L"\nTipo: " + type;
+            details += L"\nPARAM.SFO interno: lido e interpretado";
         } else {
-            details += L"\nPARAM.SFO interno: não encontrado (ou ISO 9660 não suportado)";
+            details += L"\nPARAM.SFO interno: não encontrado, inválido ou filesystem não suportado";
         }
         const wchar_t* filesystem = inspection.filesystem == spx3::Ps3IsoFilesystem::Udf
             ? L"UDF" : (inspection.filesystem == spx3::Ps3IsoFilesystem::Iso9660 ? L"ISO 9660" : L"Não identificado");
