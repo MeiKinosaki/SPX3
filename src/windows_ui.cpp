@@ -24,12 +24,13 @@ enum Command : UINT {
     CMD_IO_SETTINGS, CMD_SYSTEM_SETTINGS, CMD_GRAPHICS_SETTINGS, CMD_INPUT_SETTINGS,
     CMD_GUI_SETTINGS, CMD_SHORTCUTS, CMD_USERS = 2070, CMD_SAVES, CMD_TROPHIES,
     CMD_SAVESTATES, CMD_PATCHES, CMD_CHEATS, CMD_LOG_VIEWER = 2090,
-    CMD_MEMORY_VIEWER, CMD_REFRESH, CMD_LIST_VIEW, CMD_GRID_VIEW, CMD_TOGGLE_FAVORITE, CMD_ABOUT
+    CMD_MEMORY_VIEWER, CMD_REFRESH, CMD_LIST_VIEW, CMD_GRID_VIEW, CMD_TOGGLE_FAVORITE, CMD_FILTER_ALL, CMD_FILTER_FAVORITES, CMD_ABOUT
 };
 
 HWND g_main = nullptr, g_list = nullptr, g_status = nullptr;
 std::wstring g_last_path, g_game_folder;
 std::vector<std::wstring> g_game_paths;
+int g_library_filter = 0;
 
 void SetStatus(const wchar_t* message) {
     if (g_status) SetWindowTextW(g_status, message);
@@ -88,14 +89,17 @@ void RefreshLibrary() {
             const std::wstring fullPath = g_game_folder + L"\\" + name;
             const bool validFolder = directory && IsPS3GameFolder(fullPath);
             if (!validFolder && !iso && !pkg) continue;
-            g_game_paths.push_back(g_game_folder + L"\\" + name);
+            const std::wstring itemPath = g_game_folder + L"\\" + name;
+            const bool favorite = IsFavorite(itemPath);
+            if (g_library_filter == 1 && !favorite) continue;
+            g_game_paths.push_back(itemPath);
             LVITEMW item{}; item.mask = LVIF_TEXT; item.iItem = row;
             item.pszText = const_cast<LPWSTR>(name.c_str());
             ListView_InsertItem(g_list, &item);
             const wchar_t* kind = validFolder ? L"Jogo em pasta" : (iso ? L"Imagem ISO" : L"Pacote PKG");
             ListView_SetItemText(g_list, row, 1, const_cast<LPWSTR>(kind));
             ListView_SetItemText(g_list, row, 2, const_cast<LPWSTR>(L"Detectado - não inicializável"));
-            ListView_SetItemText(g_list, row, 3, const_cast<LPWSTR>(IsFavorite(fullPath) ? L"Sim" : L"Não"));
+            ListView_SetItemText(g_list, row, 3, const_cast<LPWSTR>(favorite ? L"Sim" : L"Não"));
             ++row;
         } while (FindNextFileW(find, &data));
         FindClose(find);
@@ -184,6 +188,8 @@ HMENU MakeMenuBar() {
     AddMenuItem(view, CMD_GRID_VIEW, L"Visualização em grade");
     AddMenuItem(view, CMD_REFRESH, L"Atualizar biblioteca");
     AddMenuItem(view, CMD_TOGGLE_FAVORITE, L"Alternar favorito do item selecionado");
+    AddMenuItem(view, CMD_FILTER_ALL, L"Mostrar todos os jogos");
+    AddMenuItem(view, CMD_FILTER_FAVORITES, L"Mostrar somente favoritos");
     AppendMenuW(bar, MF_POPUP, reinterpret_cast<UINT_PTR>(view), L"Visualizar");
 
     HMENU help = CreatePopupMenu();
@@ -223,6 +229,16 @@ void HandleCommand(UINT id) {
     case CMD_LOG_VIEWER: case CMD_MEMORY_VIEWER: NotReady(L"Ferramenta de diagnóstico"); break;
     case CMD_REFRESH: RefreshLibrary(); break;
     case CMD_LIST_VIEW: case CMD_GRID_VIEW: NotReady(L"Modos de visualização"); break;
+    case CMD_FILTER_ALL:
+        g_library_filter = 0;
+        RefreshLibrary();
+        SetStatus(L"Exibindo todos os itens detectados.");
+        break;
+    case CMD_FILTER_FAVORITES:
+        g_library_filter = 1;
+        RefreshLibrary();
+        SetStatus(L"Exibindo somente favoritos.");
+        break;
     case CMD_TOGGLE_FAVORITE: {
         const int selected = ListView_GetNextItem(g_list, -1, LVNI_SELECTED);
         if (selected < 0 || static_cast<size_t>(selected) >= g_game_paths.size()) {
