@@ -5,6 +5,8 @@
 #include <commctrl.h>
 #include <string>
 #include <vector>
+#include <fstream>
+#include <cstdint>
 #include <shlobj.h>
 
 #pragma comment(lib, "comctl32.lib")
@@ -63,6 +65,50 @@ bool IsPS3GameFolder(const std::wstring& folder) {
     return (gameAttr != INVALID_FILE_ATTRIBUTES && (gameAttr & FILE_ATTRIBUTE_DIRECTORY)) ||
            (discAttr != INVALID_FILE_ATTRIBUTES && !(discAttr & FILE_ATTRIBUTE_DIRECTORY));
 }
+
+struct GameMetadata { std::wstring title; std::wstring serial; };
+uint16_t ReadU16(const std::vector<unsigned char>& b, size_t p) {
+    return static_cast<uint16_t>(b[p] | (b[p + 1] << 8));
+}
+uint32_t ReadU32(const std::vector<unsigned char>& b, size_t p) {
+    return static_cast<uint32_t>(b[p] | (b[p+1] << 8) | (b[p+2] << 16) | (b[p+3] << 24));
+}
+std::wstring Utf8ToWide(const std::string& value) {
+    if (value.empty()) return {};
+    const int n = MultiByteToWideChar(CP_UTF8, 0, value.c_str(), -1, nullptr, 0);
+    if (n <= 1) return std::wstring(value.begin(), value.end());
+    std::wstring out(static_cast<size_t>(n), L'\\0');
+    MultiByteToWideChar(CP_UTF8, 0, value.c_str(), -1, &out[0], n);
+    out.resize(static_cast<size_t>(n - 1));
+    return out;
+}
+GameMetadata ReadParamSfo(const std::wstring& gameFolder) {
+    GameMetadata meta;
+    const std::wstring file = gameFolder + L"\\PS3_GAME\\PARAM.SFO";
+    std::ifstream in(file, std::ios::binary);
+    if (!in) return meta;
+    std::vector<unsigned char> b((std::istreambuf_iterator<char>(in)), {});
+    if (b.size() < 20 || ReadU32(b, 0) != 0x46535000U) return meta;
+    const uint32_t keyTable = ReadU32(b, 8), dataTable = ReadU32(b, 12);
+    const uint32_t count = ReadU32(b, 16);
+    if (count > 4096 || keyTable >= b.size() || dataTable >= b.size()) return meta;
+    for (uint32_t i = 0; i < count; ++i) {
+        const size_t e = 20 + static_cast<size_t>(i) * 16;
+        if (e + 16 > b.size()) break;
+        const uint16_t keyOff = ReadU16(b, e);
+        const uint32_t len = ReadU32(b, e + 4), dataOff = ReadU32(b, e + 12);
+        const size_t kp = static_cast<size_t>(keyTable) + keyOff;
+        const size_t dp = static_cast<size_t>(dataTable) + dataOff;
+        if (kp >= b.size() || dp > b.size() || len > b.size() - dp) continue;
+        std::string key, value;
+        for (size_t p = kp; p < b.size() && b[p] != 0; ++p) key.push_back(static_cast<char>(b[p]));
+        for (size_t p = dp; p < dp + len && b[p] != 0; ++p) value.push_back(static_cast<char>(b[p]));
+        if (key == "TITLE") meta.title = Utf8ToWide(value);
+        else if (key == "TITLE_ID") meta.serial = Utf8ToWide(value);
+    }
+    return meta;
+}
+
 void RefreshLibrary() {
     if (!g_list) return;
     ListView_DeleteAllItems(g_list);
@@ -98,8 +144,10 @@ void RefreshLibrary() {
             ListView_InsertItem(g_list, &item);
             const wchar_t* kind = validFolder ? L"Jogo em pasta" : (iso ? L"Imagem ISO" : L"Pacote PKG");
             ListView_SetItemText(g_list, row, 1, const_cast<LPWSTR>(kind));
-            ListView_SetItemText(g_list, row, 2, const_cast<LPWSTR>(L"Detectado - não inicializável"));
-            ListView_SetItemText(g_list, row, 3, const_cast<LPWSTR>(favorite ? L"Sim" : L"Não"));
+            const GameMetadata metadata = validFolder ? ReadParamSfo(fullPath) : GameMetadata{};
+            ListView_SetItemText(g_list, row, 0, const_cast<LPWSTR>(metadata.title.empty() ? name.c_str() : metadata.title.c_str()));
+            ListView_SetItemText(g_list, row, 2, const_cast<LPWSTR>(metadata.serial.empty() ? L"Serial indisponível" : metadata.serial.c_str()));
+            ListView_SetItemText(g_list, row, 4, const_cast<LPWSTR>(favorite ? L"Sim" : L"Não"));
             ++row;
         } while (FindNextFileW(find, &data));
         FindClose(find);
@@ -287,10 +335,11 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         if (g_list) {
             ListView_SetExtendedListViewStyle(g_list, LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER);
             LVCOLUMNW col{}; col.mask = LVCF_TEXT | LVCF_WIDTH;
-            col.pszText = const_cast<LPWSTR>(L"Nome do jogo"); col.cx = 300; ListView_InsertColumn(g_list, 0, &col);
-            col.pszText = const_cast<LPWSTR>(L"Serial"); col.cx = 130; ListView_InsertColumn(g_list, 1, &col);
-            col.pszText = const_cast<LPWSTR>(L"Estado"); col.cx = 220; ListView_InsertColumn(g_list, 2, &col);
-            col.pszText = const_cast<LPWSTR>(L"Favorito"); col.cx = 90; ListView_InsertColumn(g_list, 3, &col);
+            col.pszText = const_cast<LPWSTR>(L"Jogo / Título"); col.cx = 300; ListView_InsertColumn(g_list, 0, &col);
+            col.pszText = const_cast<LPWSTR>(L"Tipo"); col.cx = 110; ListView_InsertColumn(g_list, 1, &col);
+            col.pszText = const_cast<LPWSTR>(L"Serial / Title ID"); col.cx = 140; ListView_InsertColumn(g_list, 2, &col);
+            col.pszText = const_cast<LPWSTR>(L"Estado"); col.cx = 190; ListView_InsertColumn(g_list, 3, &col);
+            col.pszText = const_cast<LPWSTR>(L"Favorito"); col.cx = 90; ListView_InsertColumn(g_list, 4, &col);
         }
         LoadSettings();
         g_status = CreateWindowExW(0, STATUSCLASSNAMEW, L"SPX3 v0.1b | Emulador ainda não executa jogos",
