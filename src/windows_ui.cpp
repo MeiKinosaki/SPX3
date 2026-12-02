@@ -70,7 +70,7 @@ bool IsPS3GameFolder(const std::wstring& folder) {
            (discAttr != INVALID_FILE_ATTRIBUTES && !(discAttr & FILE_ATTRIBUTE_DIRECTORY));
 }
 
-struct GameMetadata { std::wstring title; std::wstring serial; };
+struct GameMetadata { std::wstring title; std::wstring serial; std::wstring appVersion; std::wstring contentId; std::wstring category; };
 std::wstring Utf8ToWide(const std::string& value) {
     if (value.empty()) return {};
     const int n = MultiByteToWideChar(CP_UTF8, 0, value.c_str(), static_cast<int>(value.size()), nullptr, 0);
@@ -88,6 +88,9 @@ GameMetadata ReadParamSfo(const std::wstring& gameFolder) {
     const auto parsed = spx3::ParseParamSfo(bytes);
     meta.title = Utf8ToWide(parsed.title);
     meta.serial = Utf8ToWide(parsed.title_id);
+    meta.appVersion = Utf8ToWide(parsed.app_version);
+    meta.contentId = Utf8ToWide(parsed.content_id);
+    meta.category = Utf8ToWide(parsed.category);
     return meta;
 }
 std::wstring Lower(std::wstring value) {
@@ -137,6 +140,8 @@ void RefreshLibrary() {
             ListView_SetItemText(g_list, row, 2, const_cast<LPWSTR>(metadata.serial.empty() ? L"Serial indisponível" : metadata.serial.c_str()));
             ListView_SetItemText(g_list, row, 3, const_cast<LPWSTR>(L"Detectado - não inicializável"));
             ListView_SetItemText(g_list, row, 4, const_cast<LPWSTR>(favorite ? L"Sim" : L"Não"));
+            ListView_SetItemText(g_list, row, 5, const_cast<LPWSTR>(metadata.category.empty() ? L"Indisponível" : metadata.category.c_str()));
+            ListView_SetItemText(g_list, row, 6, const_cast<LPWSTR>(metadata.appVersion.empty() ? L"Indisponível" : metadata.appVersion.c_str()));
             ++row;
         } while (FindNextFileW(find, &data));
         FindClose(find);
@@ -333,6 +338,8 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             col.pszText = const_cast<LPWSTR>(L"Serial / Title ID"); col.cx = 140; ListView_InsertColumn(g_list, 2, &col);
             col.pszText = const_cast<LPWSTR>(L"Estado"); col.cx = 190; ListView_InsertColumn(g_list, 3, &col);
             col.pszText = const_cast<LPWSTR>(L"Favorito"); col.cx = 90; ListView_InsertColumn(g_list, 4, &col);
+            col.pszText = const_cast<LPWSTR>(L"Categoria"); col.cx = 100; ListView_InsertColumn(g_list, 5, &col);
+            col.pszText = const_cast<LPWSTR>(L"Versão do app"); col.cx = 110; ListView_InsertColumn(g_list, 6, &col);
         }
         LoadSettings();
         g_status = CreateWindowExW(0, STATUSCLASSNAMEW, L"SPX3 v0.1b | Emulador ainda não executa jogos",
