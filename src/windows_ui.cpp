@@ -81,9 +81,11 @@ void UpdateMemoryStatus() {
     if (!GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&counters), sizeof(counters))) return;
     const SIZE_T usedMiB = counters.WorkingSetSize / (1024U * 1024U);
     const SIZE_T peakMiB = counters.PeakWorkingSetSize / (1024U * 1024U);
-    wchar_t status[160]{};
-    swprintf_s(status, L"SPX3 v0.1b | RAM: %llu MiB | Pico: %llu MiB | Emulação indisponível",
-        static_cast<unsigned long long>(usedMiB), static_cast<unsigned long long>(peakMiB));
+    wchar_t status[192]{};
+    const bool highMemory = spx3::memory::IsMemoryWarningLevel(static_cast<std::uint64_t>(counters.WorkingSetSize));
+    swprintf_s(status, L"SPX3 v0.1b | RAM: %llu MiB | Pico: %llu MiB | %s",
+        static_cast<unsigned long long>(usedMiB), static_cast<unsigned long long>(peakMiB),
+        highMemory ? L"AVISO: consumo elevado de memória" : L"Emulação indisponível");
     SetWindowTextW(g_status, status);
 }
 void SetLibraryView(bool grid) {
