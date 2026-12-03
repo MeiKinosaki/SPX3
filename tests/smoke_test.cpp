@@ -200,5 +200,10 @@ int main() {
             isoMetadata.title_id.c_str(), isoMetadata.app_version.c_str());
         return EXIT_FAILURE;
     }
+    if (spx3::memory::CoverCountLimitForProfile(spx3::memory::MemoryProfile::Economy, false) != 24U) return EXIT_FAILURE;
+    if (spx3::memory::CoverCountLimitForProfile(spx3::memory::MemoryProfile::Performance, false) != 128U) return EXIT_FAILURE;
+    if (spx3::memory::CoverCountLimitForProfile(spx3::memory::MemoryProfile::Performance, true) != 32U) return EXIT_FAILURE;
+    if (spx3::memory::IsoReadLimitForProfile(spx3::memory::MemoryProfile::Economy) != 4U * 1024U * 1024U) return EXIT_FAILURE;
+    if (spx3::memory::IsoReadLimitForProfile(spx3::memory::MemoryProfile::Balanced) != 8U * 1024U * 1024U) return EXIT_FAILURE;
     return EXIT_SUCCESS;
 }
