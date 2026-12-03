@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cstring>
 #include <windows.h>
+#include <psapi.h>
 #include <commdlg.h>
 #include <commctrl.h>
 #include <string>
@@ -34,6 +35,7 @@
 #pragma comment(lib, "comctl32.lib")
 #pragma comment(lib, "comdlg32.lib")
 #pragma comment(lib, "windowscodecs.lib")
+#pragma comment(lib, "psapi.lib")
 
 namespace {
 constexpr wchar_t kClassName[] = L"SPX3MainWindow";
@@ -71,6 +73,18 @@ constexpr int kCoverHeight = 176;
 
 void SetStatus(const wchar_t* message) {
     if (g_status) SetWindowTextW(g_status, message);
+}
+void UpdateMemoryStatus() {
+    if (!g_status) return;
+    PROCESS_MEMORY_COUNTERS_EX counters{};
+    counters.cb = sizeof(counters);
+    if (!GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&counters), sizeof(counters))) return;
+    const SIZE_T usedMiB = counters.WorkingSetSize / (1024U * 1024U);
+    const SIZE_T peakMiB = counters.PeakWorkingSetSize / (1024U * 1024U);
+    wchar_t status[160]{};
+    swprintf_s(status, L"SPX3 v0.1b | RAM: %llu MiB | Pico: %llu MiB | Emulação indisponível",
+        static_cast<unsigned long long>(usedMiB), static_cast<unsigned long long>(peakMiB));
+    SetWindowTextW(g_status, status);
 }
 void SetLibraryView(bool grid) {
     g_grid_view = grid;
@@ -718,6 +732,8 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_STATUS)), GetModuleHandleW(nullptr), nullptr);
         SetLibraryView(g_grid_view);
         RefreshLibrary();
+        SetTimer(hwnd, 1, 2000, nullptr);
+        UpdateMemoryStatus();
         return 0;
     }
     case WM_SIZE:
@@ -732,6 +748,9 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             const int statusHeight = g_status ? sr.bottom - sr.top : 22;
             MoveWindow(g_list, 8, 48, rc.right - 16, rc.bottom - statusHeight - 56, TRUE);
         }
+        return 0;
+    case WM_TIMER:
+        if (wParam == 1) UpdateMemoryStatus();
         return 0;
     case WM_COMMAND:
         if (LOWORD(wParam) == ID_SEARCH && HIWORD(wParam) == EN_CHANGE) {
@@ -758,6 +777,7 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         return 0;
     }
     case WM_DESTROY:
+        KillTimer(hwnd, 1);
         if (g_cover_download_thread.joinable()) g_cover_download_thread.join();
         g_cover_download_busy.store(false);
         if (g_cover_images) { ImageList_Destroy(g_cover_images); g_cover_images = nullptr; }
