@@ -5,7 +5,7 @@ option(SPX3_BUILD_TESTS "Build SPX3 tests" ON)
 
 if(WIN32)
   add_executable(spx3 WIN32 src/windows_ui.cpp)
-  target_link_libraries(spx3 PRIVATE comctl32 comdlg32 shell32 ole32 windowscodecs winhttp)
+  target_link_libraries(spx3 PRIVATE comctl32 comdlg32 shell32 ole32 windowscodecs winhttp psapi)
 else()
   add_executable(spx3 src/main.cpp)
 endif()
