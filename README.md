@@ -36,7 +36,8 @@ ctest --test-dir build -C Release --output-on-failure
 GitHub Actions workflow: `.github/workflows/windows-ci.yml`. It builds Windows x64, runs the smoke test, and packages the current executable as a ZIP artifact. A successful workflow run is required before calling the build validated.
 
 ## Planned subsystems
-- Cell Broadband Engine: PPU and SPU
+- Cell Broadband Engine: initial PPU interpreter (`src/ppu_interpreter.h`) now executes a small tested instruction subset (addi/addis, ori/oris, xori, andi., add, or, lwz, stw, b, bl, and bclr); this is not yet a complete PowerPC/Cell processor and has no MMU, exceptions, floating point, vector/VMX, or cycle-accurate behavior.
+- Cell Broadband Engine: SPU
 - RSX graphics processor
 - Memory and address translation
 - Interrupts, timers, and synchronization
