@@ -63,6 +63,8 @@ int main() {
     if (spx3::memory::ClampIoChunk(spx3::memory::kMaxIoChunkBytes * 2) != spx3::memory::kMaxIoChunkBytes) return EXIT_FAILURE;
     if (spx3::memory::IsMemoryWarningLevel(spx3::memory::kMemoryWarningBytes - 1)) return EXIT_FAILURE;
     if (!spx3::memory::IsMemoryWarningLevel(spx3::memory::kMemoryWarningBytes)) return EXIT_FAILURE;
+    if (spx3::memory::CoverCacheLimitForWorkingSet(0) != spx3::memory::kMaxCachedCoverBitmaps) return EXIT_FAILURE;
+    if (spx3::memory::CoverCacheLimitForWorkingSet(spx3::memory::kMemoryWarningBytes) != 32U) return EXIT_FAILURE;
     if (spx3::memory::kMaxCachedCoverBitmaps * spx3::memory::kCoverBitmapBytes > spx3::memory::kMaxCoverCacheBytes) return EXIT_FAILURE;
     spx3::memory::BudgetTracker budget(1024);
     if (!budget.TryAcquire(700) || budget.TryAcquire(400)) return EXIT_FAILURE;
