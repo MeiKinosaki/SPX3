@@ -163,7 +163,7 @@ int main() {
     const size_t sfoOffset = 20 * spx3::kPs3IsoSectorSize;
     std::copy(sfoFixture.begin(), sfoFixture.end(), disc.begin() + sfoOffset);
     // Update the ISO directory record with the exact SFO length.
-    const size_t sfoRecord = gameAt + 68;
+    const size_t sfoRecord = gameAt;
     const uint32_t fixtureSize = static_cast<uint32_t>(sfoFixture.size());
     for (int i = 0; i < 4; ++i) {
         disc[sfoRecord + 10 + i] = static_cast<unsigned char>((fixtureSize >> (8 * i)) & 0xff);
