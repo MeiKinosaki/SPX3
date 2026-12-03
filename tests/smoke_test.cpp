@@ -61,6 +61,13 @@ int main() {
     if (spx3::memory::IsWithinLimit(spx3::memory::kMaxIsoReadBytes + 1, spx3::memory::kMaxIsoReadBytes)) return EXIT_FAILURE;
     if (!spx3::memory::IsSafeImageSize(4096, 4096) || spx3::memory::IsSafeImageSize(32768, 32768)) return EXIT_FAILURE;
     if (spx3::memory::ClampIoChunk(spx3::memory::kMaxIoChunkBytes * 2) != spx3::memory::kMaxIoChunkBytes) return EXIT_FAILURE;
+    spx3::memory::BudgetTracker budget(1024);
+    if (!budget.TryAcquire(700) || budget.TryAcquire(400)) return EXIT_FAILURE;
+    auto snapshot = budget.Snapshot();
+    if (snapshot.tracked_bytes != 700 || snapshot.peak_tracked_bytes != 700 || !snapshot.budget_exceeded) return EXIT_FAILURE;
+    budget.Release(300);
+    snapshot = budget.Snapshot();
+    if (snapshot.tracked_bytes != 400 || snapshot.peak_tracked_bytes != 700) return EXIT_FAILURE;
 
     const auto parsed = spx3::ParseParamSfo(MakeFixture());
     if (parsed.title != "Sample PS3 Game" || parsed.title_id != "BLUS12345") return EXIT_FAILURE;
