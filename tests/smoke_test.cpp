@@ -1,6 +1,7 @@
 #include "param_sfo.h"
 #include "ps3_iso.h"
 #include "ps3_iso_metadata.h"
+#include "memory_budget.h"
 #include <algorithm>
 #include <cstdlib>
 #include <cstdio>
@@ -55,6 +56,12 @@ std::vector<unsigned char> MakeFixture() {
 }
 }
 int main() {
+    // Low-memory policy boundaries and overflow-safe image dimension checks.
+    if (!spx3::memory::IsWithinLimit(spx3::memory::kMaxIsoReadBytes, spx3::memory::kMaxIsoReadBytes)) return EXIT_FAILURE;
+    if (spx3::memory::IsWithinLimit(spx3::memory::kMaxIsoReadBytes + 1, spx3::memory::kMaxIsoReadBytes)) return EXIT_FAILURE;
+    if (!spx3::memory::IsSafeImageSize(4096, 4096) || spx3::memory::IsSafeImageSize(32768, 32768)) return EXIT_FAILURE;
+    if (spx3::memory::ClampIoChunk(spx3::memory::kMaxIoChunkBytes * 2) != spx3::memory::kMaxIoChunkBytes) return EXIT_FAILURE;
+
     const auto parsed = spx3::ParseParamSfo(MakeFixture());
     if (parsed.title != "Sample PS3 Game" || parsed.title_id != "BLUS12345") return EXIT_FAILURE;
     if (parsed.app_version != "01.02" || parsed.category != "DG") return EXIT_FAILURE;
