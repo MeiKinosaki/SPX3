@@ -29,6 +29,7 @@
 #include "param_sfo.h"
 #include "ps3_iso.h"
 #include "ps3_iso_metadata.h"
+#include "memory_budget.h"
 
 #pragma comment(lib, "comctl32.lib")
 #pragma comment(lib, "comdlg32.lib")
@@ -134,7 +135,7 @@ std::wstring Utf8ToWide(const std::string& value) {
 }
 bool ReadIsoBytesAt(const std::wstring& path, uint64_t offset, size_t length,
                     std::vector<unsigned char>& output) {
-    if (length > 64U * 1024U * 1024U ||
+    if (!spx3::memory::IsWithinLimit(length, spx3::memory::kMaxIsoReadBytes) ||
         offset > static_cast<uint64_t>((std::numeric_limits<int64_t>::max)())) return false;
     std::ifstream in(path, std::ios::binary);
     if (!in) return false;
@@ -207,7 +208,7 @@ HBITMAP LoadCoverBitmap(const std::wstring& path) {
     UINT sourceWidth = 0, sourceHeight = 0;
     if (SUCCEEDED(hr)) hr = frame->GetSize(&sourceWidth, &sourceHeight);
     if (SUCCEEDED(hr) && (sourceWidth == 0 || sourceHeight == 0 ||
-        sourceWidth > 32768 || sourceHeight > 32768)) hr = E_INVALIDARG;
+        !spx3::memory::IsSafeImageSize(sourceWidth, sourceHeight))) hr = E_INVALIDARG;
     UINT width = 0, height = 0;
     if (SUCCEEDED(hr)) {
         const double scale = std::min(static_cast<double>(kCoverWidth) / sourceWidth,
