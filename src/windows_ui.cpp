@@ -384,7 +384,14 @@ bool DownloadCoverForSelectedGame() {
 
 
 int FindCoverImage(const std::wstring& gamePath, const std::wstring& serial) {
-    if (!g_cover_images || static_cast<std::size_t>(ImageList_GetImageCount(g_cover_images)) >= spx3::memory::kMaxCachedCoverBitmaps) return 0;
+    if (!g_cover_images) return 0;
+    PROCESS_MEMORY_COUNTERS_EX memory{};
+    memory.cb = sizeof(memory);
+    std::size_t cacheLimit = spx3::memory::kMaxCachedCoverBitmaps;
+    if (GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&memory), sizeof(memory))) {
+        cacheLimit = spx3::memory::CoverCacheLimitForWorkingSet(static_cast<std::uint64_t>(memory.WorkingSetSize));
+    }
+    if (static_cast<std::size_t>(ImageList_GetImageCount(g_cover_images)) >= cacheLimit) return 0;
     std::vector<std::wstring> candidates;
     const std::wstring coverDir = g_game_folder + L"\\covers\\";
     const std::wstring extensions[] = { L".png", L".jpg", L".jpeg", L".bmp" };
