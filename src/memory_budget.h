@@ -3,7 +3,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
-#include <cstdint>
 
 namespace spx3::memory {
 constexpr std::uint64_t kLowMemoryTargetBytes = 4ULL * 1024ULL * 1024ULL * 1024ULL;
@@ -28,6 +27,7 @@ private: std::size_t budget_,current_=0,peak_=0,allocations_=0; bool exceeded_=f
 };
 
 constexpr bool IsMemoryWarningLevel(std::uint64_t workingSetBytes) noexcept { return workingSetBytes >= kMemoryWarningBytes; }
+constexpr bool UpdateMemoryPressure(bool currentlyActive, std::uint64_t workingSetBytes) noexcept { return currentlyActive ? workingSetBytes > kMemoryWarningClearBytes : IsMemoryWarningLevel(workingSetBytes); }
 constexpr std::size_t CoverCacheLimitForWorkingSet(std::uint64_t workingSetBytes) noexcept { return IsMemoryWarningLevel(workingSetBytes) ? 32U : kMaxCachedCoverBitmaps; }
 constexpr bool IsWithinLimit(std::size_t requested, std::size_t limit) noexcept {
     return requested <= limit;
