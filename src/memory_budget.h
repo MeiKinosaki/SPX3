@@ -16,6 +16,22 @@ constexpr std::size_t kMaxParamSfoBytes = 4U * 1024U * 1024U;
 constexpr std::uint64_t kMemoryWarningBytes = 3ULL * 1024ULL * 1024ULL * 1024ULL;
 constexpr std::uint64_t kMemoryWarningClearBytes = 2800ULL * 1024ULL * 1024ULL;
 constexpr std::size_t kDefaultWorkingSetBudgetBytes = 512U * 1024U * 1024U;
+enum class MemoryProfile { Economy, Balanced, Performance };
+struct MemoryProfileLimits {
+    std::size_t cover_count;
+    std::size_t iso_read_bytes;
+    std::size_t io_chunk_bytes;
+    std::size_t tracked_budget_bytes;
+};
+constexpr MemoryProfileLimits LimitsForProfile(MemoryProfile profile) noexcept {
+    switch (profile) {
+    case MemoryProfile::Economy: return {24U, 4U*1024U*1024U, 256U*1024U, 256U*1024U*1024U};
+    case MemoryProfile::Performance: return {128U, 16U*1024U*1024U, 1024U*1024U, 768U*1024U*1024U};
+    case MemoryProfile::Balanced:
+    default: return {64U, 8U*1024U*1024U, 512U*1024U, 512U*1024U*1024U};
+    }
+}
+
 struct MemorySnapshot { std::size_t tracked_bytes=0, peak_tracked_bytes=0, allocation_count=0; bool budget_exceeded=false; };
 class BudgetTracker {
 public:
