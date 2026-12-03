@@ -14,6 +14,8 @@ constexpr std::size_t kMaxCachedCoverBitmaps = 128U;
 constexpr std::size_t kCoverBitmapBytes = 128U * 176U * 4U;
 constexpr std::size_t kMaxIoChunkBytes = 1U * 1024U * 1024U;
 constexpr std::size_t kMaxParamSfoBytes = 4U * 1024U * 1024U;
+constexpr std::uint64_t kMemoryWarningBytes = 3ULL * 1024ULL * 1024ULL * 1024ULL;
+constexpr std::uint64_t kMemoryWarningClearBytes = 2800ULL * 1024ULL * 1024ULL;
 constexpr std::size_t kDefaultWorkingSetBudgetBytes = 512U * 1024U * 1024U;
 struct MemorySnapshot { std::size_t tracked_bytes=0, peak_tracked_bytes=0, allocation_count=0; bool budget_exceeded=false; };
 class BudgetTracker {
@@ -25,6 +27,7 @@ public:
 private: std::size_t budget_,current_=0,peak_=0,allocations_=0; bool exceeded_=false;
 };
 
+constexpr bool IsMemoryWarningLevel(std::uint64_t workingSetBytes) noexcept { return workingSetBytes >= kMemoryWarningBytes; }
 constexpr bool IsWithinLimit(std::size_t requested, std::size_t limit) noexcept {
     return requested <= limit;
 }
