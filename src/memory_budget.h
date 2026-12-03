@@ -10,6 +10,7 @@ constexpr std::size_t kMaxIsoReadBytes = 16U * 1024U * 1024U;
 constexpr std::size_t kMaxCoverSourcePixels = 16U * 1024U * 1024U;
 constexpr std::size_t kMaxCoverCacheBytes = 24U * 1024U * 1024U;
 constexpr std::size_t kMaxCachedCoverBitmaps = 128U;
+constexpr std::size_t kPressureCoverCacheLimit = 32U;
 constexpr std::size_t kCoverBitmapBytes = 128U * 176U * 4U;
 constexpr std::size_t kMaxIoChunkBytes = 1U * 1024U * 1024U;
 constexpr std::size_t kMaxParamSfoBytes = 4U * 1024U * 1024U;
@@ -42,9 +43,16 @@ public:
 private: std::size_t budget_,current_=0,peak_=0,allocations_=0; bool exceeded_=false;
 };
 
+constexpr std::size_t CoverCountLimitForProfile(MemoryProfile profile, bool memoryPressure) noexcept {
+    const std::size_t configured = LimitsForProfile(profile).cover_count;
+    return memoryPressure ? (configured < kPressureCoverCacheLimit ? configured : kPressureCoverCacheLimit) : configured;
+}
+constexpr std::size_t IsoReadLimitForProfile(MemoryProfile profile) noexcept {
+    return LimitsForProfile(profile).iso_read_bytes;
+}
 constexpr bool IsMemoryWarningLevel(std::uint64_t workingSetBytes) noexcept { return workingSetBytes >= kMemoryWarningBytes; }
 constexpr bool UpdateMemoryPressure(bool currentlyActive, std::uint64_t workingSetBytes) noexcept { return currentlyActive ? workingSetBytes > kMemoryWarningClearBytes : IsMemoryWarningLevel(workingSetBytes); }
-constexpr std::size_t CoverCacheLimitForWorkingSet(std::uint64_t workingSetBytes) noexcept { return IsMemoryWarningLevel(workingSetBytes) ? 32U : kMaxCachedCoverBitmaps; }
+constexpr std::size_t CoverCacheLimitForWorkingSet(std::uint64_t workingSetBytes) noexcept { return IsMemoryWarningLevel(workingSetBytes) ? kPressureCoverCacheLimit : kMaxCachedCoverBitmaps; }
 constexpr bool IsWithinLimit(std::size_t requested, std::size_t limit) noexcept {
     return requested <= limit;
 }
