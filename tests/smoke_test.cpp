@@ -223,9 +223,9 @@ int main() {
         if (!put(28, 0xFFFFFFFFU)) return EXIT_FAILURE;
         for (int n=0;n<6;++n) if (cpu.Step()!=spx3::ppu::StepResult::Executed) return EXIT_FAILURE;
         if (cpu.state().gpr[3]!=5 || cpu.state().gpr[4]!=7 || cpu.state().gpr[5]!=12 || cpu.state().gpr[6]!=12) return EXIT_FAILURE;
-        if (cpu.state().pc!=32) return EXIT_FAILURE;
+        if (cpu.state().pc!=28) return EXIT_FAILURE;
         if (cpu.Step()!=spx3::ppu::StepResult::InvalidInstruction) return EXIT_FAILURE;
-        if (cpu.state().pc!=36) return EXIT_FAILURE;
+        if (cpu.state().pc!=32) return EXIT_FAILURE;
     }
     return EXIT_SUCCESS;
 }
