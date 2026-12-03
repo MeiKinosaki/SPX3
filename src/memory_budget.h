@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <cstdint>
 
 namespace spx3::memory {
 constexpr std::uint64_t kLowMemoryTargetBytes = 4ULL * 1024ULL * 1024ULL * 1024ULL;
@@ -11,6 +12,16 @@ constexpr std::size_t kMaxCoverSourcePixels = 16U * 1024U * 1024U;
 constexpr std::size_t kMaxCoverCacheBytes = 24U * 1024U * 1024U;
 constexpr std::size_t kMaxIoChunkBytes = 1U * 1024U * 1024U;
 constexpr std::size_t kMaxParamSfoBytes = 4U * 1024U * 1024U;
+constexpr std::size_t kDefaultWorkingSetBudgetBytes = 512U * 1024U * 1024U;
+struct MemorySnapshot { std::size_t tracked_bytes=0, peak_tracked_bytes=0, allocation_count=0; bool budget_exceeded=false; };
+class BudgetTracker {
+public:
+ explicit constexpr BudgetTracker(std::size_t budget=kDefaultWorkingSetBudgetBytes) noexcept : budget_(budget) {}
+ bool TryAcquire(std::size_t bytes) noexcept { if(bytes>budget_ || current_>budget_-bytes){ exceeded_=true; return false; } current_+=bytes; if(current_>peak_) peak_=current_; ++allocations_; return true; }
+ void Release(std::size_t bytes) noexcept { current_=bytes>current_?0:current_-bytes; }
+ MemorySnapshot Snapshot() const noexcept { return {current_,peak_,allocations_,exceeded_}; }
+private: std::size_t budget_,current_=0,peak_=0,allocations_=0; bool exceeded_=false;
+};
 
 constexpr bool IsWithinLimit(std::size_t requested, std::size_t limit) noexcept {
     return requested <= limit;
