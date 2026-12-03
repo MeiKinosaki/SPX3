@@ -2,6 +2,7 @@
 #include "ps3_iso.h"
 #include "ps3_iso_metadata.h"
 #include "memory_budget.h"
+#include "ppu_interpreter.h"
 #include <algorithm>
 #include <cstdlib>
 #include <cstdio>
@@ -205,5 +206,26 @@ int main() {
     if (spx3::memory::CoverCountLimitForProfile(spx3::memory::MemoryProfile::Performance, true) != 32U) return EXIT_FAILURE;
     if (spx3::memory::IsoReadLimitForProfile(spx3::memory::MemoryProfile::Economy) != 4U * 1024U * 1024U) return EXIT_FAILURE;
     if (spx3::memory::IsoReadLimitForProfile(spx3::memory::MemoryProfile::Balanced) != 8U * 1024U * 1024U) return EXIT_FAILURE;
+
+    // PPU interpreter smoke coverage: addi, add, store/load, branch and invalid opcode.
+    {
+        spx3::ppu::Interpreter cpu(256);
+        auto put = [&cpu](std::uint64_t at, std::uint32_t instruction) {
+            return cpu.Write32(at, instruction);
+        };
+        if (!put(0, (14U << 26) | (3U << 21) | 5U)) return EXIT_FAILURE; // addi r3,0,5
+        if (!put(4, (14U << 26) | (4U << 21) | 7U)) return EXIT_FAILURE; // addi r4,0,7
+        if (!put(8, (31U << 26) | (5U << 21) | (3U << 16) | (4U << 11) | (266U << 1))) return EXIT_FAILURE; // add r5,r3,r4
+        if (!put(12, (36U << 26) | (5U << 21) | 64U)) return EXIT_FAILURE; // stw r5,64(0)
+        if (!put(16, (32U << 26) | (6U << 21) | 64U)) return EXIT_FAILURE; // lwz r6,64(0)
+        if (!put(20, 0x48000008U)) return EXIT_FAILURE; // b +8
+        if (!put(24, 0xFFFFFFFFU)) return EXIT_FAILURE; // skipped illegal word
+        if (!put(28, 0xFFFFFFFFU)) return EXIT_FAILURE;
+        for (int n=0;n<6;++n) if (cpu.Step()!=spx3::ppu::StepResult::Executed) return EXIT_FAILURE;
+        if (cpu.state().gpr[3]!=5 || cpu.state().gpr[4]!=7 || cpu.state().gpr[5]!=12 || cpu.state().gpr[6]!=12) return EXIT_FAILURE;
+        if (cpu.state().pc!=32) return EXIT_FAILURE;
+        if (cpu.Step()!=spx3::ppu::StepResult::InvalidInstruction) return EXIT_FAILURE;
+        if (cpu.state().pc!=36) return EXIT_FAILURE;
+    }
     return EXIT_SUCCESS;
 }
