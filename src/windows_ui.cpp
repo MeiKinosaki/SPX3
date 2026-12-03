@@ -53,7 +53,7 @@ enum Command : UINT {
     CMD_IO_SETTINGS, CMD_SYSTEM_SETTINGS, CMD_GRAPHICS_SETTINGS, CMD_INPUT_SETTINGS,
     CMD_GUI_SETTINGS, CMD_SHORTCUTS, CMD_USERS = 2070, CMD_SAVES, CMD_TROPHIES,
     CMD_SAVESTATES, CMD_PATCHES, CMD_CHEATS, CMD_LOG_VIEWER = 2090,
-    CMD_MEMORY_VIEWER, CMD_REFRESH, CMD_LIST_VIEW, CMD_GRID_VIEW, CMD_TOGGLE_FAVORITE, CMD_FILTER_ALL, CMD_FILTER_FAVORITES, CMD_ABOUT, CMD_GAME_PROPERTIES, CMD_DOWNLOAD_COVER
+    CMD_MEMORY_VIEWER, CMD_REFRESH, CMD_LIST_VIEW, CMD_GRID_VIEW, CMD_TOGGLE_FAVORITE, CMD_FILTER_ALL, CMD_FILTER_FAVORITES, CMD_ABOUT, CMD_GAME_PROPERTIES, CMD_DOWNLOAD_COVER, CMD_MEMORY_ECONOMY = 2110, CMD_MEMORY_BALANCED, CMD_MEMORY_PERFORMANCE
 };
 
 HWND g_main = nullptr, g_list = nullptr, g_status = nullptr, g_search = nullptr;
@@ -65,6 +65,7 @@ bool g_grid_view = false;
 IWICImagingFactory* g_wic_factory = nullptr;
 bool g_com_initialized = false;
 bool g_memory_pressure_active = false;
+spx3::memory::MemoryProfile g_memory_profile = spx3::memory::MemoryProfile::Economy;
 HIMAGELIST g_cover_images = nullptr;
 std::thread g_cover_download_thread;
 std::atomic<bool> g_cover_download_busy{ false };
@@ -153,7 +154,7 @@ std::wstring Utf8ToWide(const std::string& value) {
 }
 bool ReadIsoBytesAt(const std::wstring& path, uint64_t offset, size_t length,
                     std::vector<unsigned char>& output) {
-    if (!spx3::memory::IsWithinLimit(length, spx3::memory::kMaxIsoReadBytes) ||
+    if (!spx3::memory::IsWithinLimit(length, spx3::memory::IsoReadLimitForProfile(g_memory_profile)) ||
         offset > static_cast<uint64_t>((std::numeric_limits<int64_t>::max)())) return false;
     std::ifstream in(path, std::ios::binary);
     if (!in) return false;
@@ -393,6 +394,7 @@ int FindCoverImage(const std::wstring& gamePath, const std::wstring& serial) {
     if (GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&memory), sizeof(memory))) {
         cacheLimit = spx3::memory::CoverCacheLimitForWorkingSet(static_cast<std::uint64_t>(memory.WorkingSetSize));
     }
+    cacheLimit = std::min(cacheLimit, spx3::memory::CoverCountLimitForProfile(g_memory_profile, g_memory_pressure_active));
     if (static_cast<std::size_t>(ImageList_GetImageCount(g_cover_images)) >= cacheLimit) return 0;
     std::vector<std::wstring> candidates;
     const std::wstring coverDir = g_game_folder + L"\\covers\\";
@@ -558,6 +560,9 @@ void LoadSettings() {
     GetPrivateProfileStringW(L"Library", L"GameFolder", L"", path, MAX_PATH, kSettingsFile);
     g_game_folder = path;
     g_grid_view = GetPrivateProfileIntW(L"Library", L"GridView", 0, kSettingsFile) != 0;
+    const UINT profile = GetPrivateProfileIntW(L"Memory", L"Profile", 0, kSettingsFile);
+    g_memory_profile = profile == 1 ? spx3::memory::MemoryProfile::Balanced :
+        (profile == 2 ? spx3::memory::MemoryProfile::Performance : spx3::memory::MemoryProfile::Economy);
 }
 void AddMenuItem(HMENU menu, UINT id, const wchar_t* label) {
     AppendMenuW(menu, MF_STRING, id, label);
@@ -592,6 +597,11 @@ HMENU MakeMenuBar() {
     AddMenuItem(config, CMD_INPUT_SETTINGS, L"Controles...");
     AddMenuItem(config, CMD_GUI_SETTINGS, L"Interface...");
     AddMenuItem(config, CMD_SHORTCUTS, L"Atalhos...");
+    HMENU memory = CreatePopupMenu();
+    AddMenuItem(memory, CMD_MEMORY_ECONOMY, L"Econômico (4 GB)");
+    AddMenuItem(memory, CMD_MEMORY_BALANCED, L"Equilibrado");
+    AddMenuItem(memory, CMD_MEMORY_PERFORMANCE, L"Desempenho");
+    AppendMenuW(config, MF_POPUP, reinterpret_cast<UINT_PTR>(memory), L"Perfil de memória");
     AppendMenuW(bar, MF_POPUP, reinterpret_cast<UINT_PTR>(config), L"Configuração");
 
     HMENU manage = CreatePopupMenu();
@@ -639,6 +649,23 @@ void OpenGameFile() {
         NotReady(L"Iniciar jogo");
     }
 }
+void SetMemoryProfile(spx3::memory::MemoryProfile profile) {
+    g_memory_profile = profile;
+    const UINT value = profile == spx3::memory::MemoryProfile::Economy ? 0U :
+        (profile == spx3::memory::MemoryProfile::Balanced ? 1U : 2U);
+    WritePrivateProfileStringW(L"Memory", L"Profile", std::to_wstring(value).c_str(), kSettingsFile);
+    HMENU bar = GetMenu(g_main);
+    HMENU config = bar ? GetSubMenu(bar, 2) : nullptr;
+    HMENU memory = config ? GetSubMenu(config, 9) : nullptr;
+    if (memory) CheckMenuRadioItem(memory, CMD_MEMORY_ECONOMY, CMD_MEMORY_PERFORMANCE,
+        CMD_MEMORY_ECONOMY + value, MF_BYCOMMAND);
+    RefreshLibrary();
+    SetStatus(profile == spx3::memory::MemoryProfile::Economy ?
+        L"Perfil econômico ativo: leitura ISO 4 MiB e até 24 capas." :
+        (profile == spx3::memory::MemoryProfile::Balanced ?
+            L"Perfil equilibrado ativo: leitura ISO 8 MiB e até 64 capas." :
+            L"Perfil desempenho ativo: leitura ISO 16 MiB e até 128 capas."));
+}
 void HandleCommand(UINT id) {
     switch (id) {
     case CMD_BOOT_GAME: case CMD_BOOT_ISO: OpenGameFile(); break;
@@ -654,6 +681,9 @@ void HandleCommand(UINT id) {
     case CMD_USERS: case CMD_SAVES: case CMD_TROPHIES: case CMD_SAVESTATES:
     case CMD_PATCHES: case CMD_CHEATS: NotReady(L"Gerenciador"); break;
     case CMD_LOG_VIEWER: case CMD_MEMORY_VIEWER: NotReady(L"Ferramenta de diagnóstico"); break;
+    case CMD_MEMORY_ECONOMY: SetMemoryProfile(spx3::memory::MemoryProfile::Economy); break;
+    case CMD_MEMORY_BALANCED: SetMemoryProfile(spx3::memory::MemoryProfile::Balanced); break;
+    case CMD_MEMORY_PERFORMANCE: SetMemoryProfile(spx3::memory::MemoryProfile::Performance); break;
     case CMD_REFRESH: RefreshLibrary(); break;
     case CMD_GAME_PROPERTIES: ShowSelectedGameProperties(); break;
     case CMD_DOWNLOAD_COVER: DownloadCoverForSelectedGame(); break;
