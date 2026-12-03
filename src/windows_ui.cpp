@@ -64,6 +64,7 @@ int g_library_filter = 0;
 bool g_grid_view = false;
 IWICImagingFactory* g_wic_factory = nullptr;
 bool g_com_initialized = false;
+bool g_memory_pressure_active = false;
 HIMAGELIST g_cover_images = nullptr;
 std::thread g_cover_download_thread;
 std::atomic<bool> g_cover_download_busy{ false };
@@ -82,10 +83,11 @@ void UpdateMemoryStatus() {
     const SIZE_T usedMiB = counters.WorkingSetSize / (1024U * 1024U);
     const SIZE_T peakMiB = counters.PeakWorkingSetSize / (1024U * 1024U);
     wchar_t status[192]{};
-    const bool highMemory = spx3::memory::IsMemoryWarningLevel(static_cast<std::uint64_t>(counters.WorkingSetSize));
+    g_memory_pressure_active = spx3::memory::UpdateMemoryPressure(g_memory_pressure_active,
+        static_cast<std::uint64_t>(counters.WorkingSetSize));
     swprintf_s(status, L"SPX3 v0.1b | RAM: %llu MiB | Pico: %llu MiB | %s",
         static_cast<unsigned long long>(usedMiB), static_cast<unsigned long long>(peakMiB),
-        highMemory ? L"AVISO: consumo elevado de memória" : L"Emulação indisponível");
+        g_memory_pressure_active ? L"AVISO: consumo elevado de memória" : L"Emulação indisponível");
     SetWindowTextW(g_status, status);
 }
 void SetLibraryView(bool grid) {
