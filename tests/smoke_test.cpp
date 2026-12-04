@@ -58,43 +58,44 @@ std::vector<unsigned char> MakeFixture() {
 }
 }
 int main() {
+#define SPX3_TEST_FAIL() do { std::fprintf(stderr, "SMOKE_FAIL line %d\\n", __LINE__); return EXIT_FAILURE; } while (false)
     // Low-memory policy boundaries and overflow-safe image dimension checks.
-    if (!spx3::memory::IsWithinLimit(spx3::memory::kMaxIsoReadBytes, spx3::memory::kMaxIsoReadBytes)) return EXIT_FAILURE;
-    if (spx3::memory::IsWithinLimit(spx3::memory::kMaxIsoReadBytes + 1, spx3::memory::kMaxIsoReadBytes)) return EXIT_FAILURE;
-    if (!spx3::memory::IsSafeImageSize(4096, 4096) || spx3::memory::IsSafeImageSize(32768, 32768)) return EXIT_FAILURE;
-    if (spx3::memory::ClampIoChunk(spx3::memory::kMaxIoChunkBytes * 2) != spx3::memory::kMaxIoChunkBytes) return EXIT_FAILURE;
-    if (spx3::memory::IsMemoryWarningLevel(spx3::memory::kMemoryWarningBytes - 1)) return EXIT_FAILURE;
-    if (!spx3::memory::IsMemoryWarningLevel(spx3::memory::kMemoryWarningBytes)) return EXIT_FAILURE;
-    if (spx3::memory::CoverCacheLimitForWorkingSet(0) != spx3::memory::kMaxCachedCoverBitmaps) return EXIT_FAILURE;
-    if (spx3::memory::CoverCacheLimitForWorkingSet(spx3::memory::kMemoryWarningBytes) != 32U) return EXIT_FAILURE;
-    if (!spx3::memory::UpdateMemoryPressure(false, spx3::memory::kMemoryWarningBytes)) return EXIT_FAILURE;
-    if (spx3::memory::UpdateMemoryPressure(true, spx3::memory::kMemoryWarningClearBytes)) return EXIT_FAILURE;
-    if (!spx3::memory::UpdateMemoryPressure(true, spx3::memory::kMemoryWarningClearBytes + 1)) return EXIT_FAILURE;
-    if (spx3::memory::UpdateMemoryPressure(false, spx3::memory::kMemoryWarningBytes - 1)) return EXIT_FAILURE;
-    if (spx3::memory::kMaxCachedCoverBitmaps * spx3::memory::kCoverBitmapBytes > spx3::memory::kMaxCoverCacheBytes) return EXIT_FAILURE;
+    if (!spx3::memory::IsWithinLimit(spx3::memory::kMaxIsoReadBytes, spx3::memory::kMaxIsoReadBytes)) SPX3_TEST_FAIL();
+    if (spx3::memory::IsWithinLimit(spx3::memory::kMaxIsoReadBytes + 1, spx3::memory::kMaxIsoReadBytes)) SPX3_TEST_FAIL();
+    if (!spx3::memory::IsSafeImageSize(4096, 4096) || spx3::memory::IsSafeImageSize(32768, 32768)) SPX3_TEST_FAIL();
+    if (spx3::memory::ClampIoChunk(spx3::memory::kMaxIoChunkBytes * 2) != spx3::memory::kMaxIoChunkBytes) SPX3_TEST_FAIL();
+    if (spx3::memory::IsMemoryWarningLevel(spx3::memory::kMemoryWarningBytes - 1)) SPX3_TEST_FAIL();
+    if (!spx3::memory::IsMemoryWarningLevel(spx3::memory::kMemoryWarningBytes)) SPX3_TEST_FAIL();
+    if (spx3::memory::CoverCacheLimitForWorkingSet(0) != spx3::memory::kMaxCachedCoverBitmaps) SPX3_TEST_FAIL();
+    if (spx3::memory::CoverCacheLimitForWorkingSet(spx3::memory::kMemoryWarningBytes) != 32U) SPX3_TEST_FAIL();
+    if (!spx3::memory::UpdateMemoryPressure(false, spx3::memory::kMemoryWarningBytes)) SPX3_TEST_FAIL();
+    if (spx3::memory::UpdateMemoryPressure(true, spx3::memory::kMemoryWarningClearBytes)) SPX3_TEST_FAIL();
+    if (!spx3::memory::UpdateMemoryPressure(true, spx3::memory::kMemoryWarningClearBytes + 1)) SPX3_TEST_FAIL();
+    if (spx3::memory::UpdateMemoryPressure(false, spx3::memory::kMemoryWarningBytes - 1)) SPX3_TEST_FAIL();
+    if (spx3::memory::kMaxCachedCoverBitmaps * spx3::memory::kCoverBitmapBytes > spx3::memory::kMaxCoverCacheBytes) SPX3_TEST_FAIL();
     spx3::memory::BudgetTracker budget(1024);
-    if (!budget.TryAcquire(700) || budget.TryAcquire(400)) return EXIT_FAILURE;
+    if (!budget.TryAcquire(700) || budget.TryAcquire(400)) SPX3_TEST_FAIL();
     auto snapshot = budget.Snapshot();
-    if (snapshot.tracked_bytes != 700 || snapshot.peak_tracked_bytes != 700 || !snapshot.budget_exceeded) return EXIT_FAILURE;
+    if (snapshot.tracked_bytes != 700 || snapshot.peak_tracked_bytes != 700 || !snapshot.budget_exceeded) SPX3_TEST_FAIL();
     budget.Release(300);
     snapshot = budget.Snapshot();
-    if (snapshot.tracked_bytes != 400 || snapshot.peak_tracked_bytes != 700) return EXIT_FAILURE;
+    if (snapshot.tracked_bytes != 400 || snapshot.peak_tracked_bytes != 700) SPX3_TEST_FAIL();
 
     const auto parsed = spx3::ParseParamSfo(MakeFixture());
-    if (parsed.title != "Sample PS3 Game" || parsed.title_id != "BLUS12345") return EXIT_FAILURE;
-    if (parsed.app_version != "01.02" || parsed.category != "DG") return EXIT_FAILURE;
-    if (parsed.content_id != "UP0001-BLUS12345_00-SAMPLE000000000") return EXIT_FAILURE;
-    if (!spx3::ParseParamSfo({}).title.empty()) return EXIT_FAILURE;
+    if (parsed.title != "Sample PS3 Game" || parsed.title_id != "BLUS12345") SPX3_TEST_FAIL();
+    if (parsed.app_version != "01.02" || parsed.category != "DG") SPX3_TEST_FAIL();
+    if (parsed.content_id != "UP0001-BLUS12345_00-SAMPLE000000000") SPX3_TEST_FAIL();
+    if (!spx3::ParseParamSfo({}).title.empty()) SPX3_TEST_FAIL();
     auto truncated = MakeFixture();
     truncated.resize(30);
     const auto bad = spx3::ParseParamSfo(truncated);
-    if (!bad.title.empty() || !bad.title_id.empty()) return EXIT_FAILURE;
+    if (!bad.title.empty() || !bad.title_id.empty()) SPX3_TEST_FAIL();
     auto invalid_magic = MakeFixture();
     invalid_magic[1] = 0;
-    if (!spx3::ParseParamSfo(invalid_magic).title.empty()) return EXIT_FAILURE;
+    if (!spx3::ParseParamSfo(invalid_magic).title.empty()) SPX3_TEST_FAIL();
     auto invalid_key_table = MakeFixture();
     Put32(invalid_key_table, 8, 0xFFFFFFFFU);
-    if (!spx3::ParseParamSfo(invalid_key_table).title.empty()) return EXIT_FAILURE;
+    if (!spx3::ParseParamSfo(invalid_key_table).title.empty()) SPX3_TEST_FAIL();
     // Minimal ISO 9660 descriptor fixture (recognition only).
     std::vector<unsigned char> isoProbe(17 * spx3::kPs3IsoSectorSize, 0);
     const size_t isoDescriptor = 16 * spx3::kPs3IsoSectorSize;
@@ -107,7 +108,7 @@ int main() {
     isoProbe[isoDescriptor + 6] = 1;
     const auto isoResult = spx3::InspectPs3Iso(isoProbe, isoProbe.size());
     if (isoResult.filesystem != spx3::Ps3IsoFilesystem::Iso9660 ||
-        !isoResult.has_volume_descriptor) return EXIT_FAILURE;
+        !isoResult.has_volume_descriptor) SPX3_TEST_FAIL();
 
     // UDF recognition sequence plus a descriptor-tag checksum at LBA 256.
     std::vector<unsigned char> udfProbe(257 * spx3::kPs3IsoSectorSize, 0);
@@ -124,13 +125,13 @@ int main() {
     udfProbe[anchor + 4] = static_cast<unsigned char>(tagChecksum & 0xff);
     const auto udfResult = spx3::InspectPs3Iso(udfProbe, udfProbe.size());
     if (udfResult.filesystem != spx3::Ps3IsoFilesystem::Udf ||
-        !udfResult.has_udf_anchor) return EXIT_FAILURE;
+        !udfResult.has_udf_anchor) SPX3_TEST_FAIL();
 
     const auto tooSmall = spx3::InspectPs3Iso(isoProbe, 16 * spx3::kPs3IsoSectorSize);
-    if (tooSmall.filesystem != spx3::Ps3IsoFilesystem::Unknown) return EXIT_FAILURE;
+    if (tooSmall.filesystem != spx3::Ps3IsoFilesystem::Unknown) SPX3_TEST_FAIL();
     udfProbe[anchor + 4] ^= 0xFF;
     const auto badAnchor = spx3::InspectPs3Iso(udfProbe, udfProbe.size());
-    if (badAnchor.filesystem != spx3::Ps3IsoFilesystem::Unknown) return EXIT_FAILURE;
+    if (badAnchor.filesystem != spx3::Ps3IsoFilesystem::Unknown) SPX3_TEST_FAIL();
     // Synthetic ISO9660 tree: /PS3_GAME/PARAM.SFO.
     std::vector<unsigned char> disc(21 * spx3::kPs3IsoSectorSize, 0);
     const size_t pvd = 16 * spx3::kPs3IsoSectorSize;
@@ -170,14 +171,14 @@ int main() {
             return true;
         }, disc.size(), sfoEntry);
     if (!foundSfo || sfoEntry.extent_lba != 20 || sfoEntry.size != 64 || sfoEntry.directory)
-        return EXIT_FAILURE;
+        SPX3_TEST_FAIL();
     auto brokenRead = spx3::FindPs3ParamSfoInIso(
         [](uint64_t, size_t, std::vector<unsigned char>&) { return false; }, disc.size(), sfoEntry);
-    if (brokenRead) return EXIT_FAILURE;
+    if (brokenRead) SPX3_TEST_FAIL();
 
     // Parse real PARAM.SFO fixture bytes reached through the ISO directory tree.
     const auto sfoFixture = MakeFixture();
-    if (sfoFixture.size() > spx3::kPs3IsoSectorSize) return EXIT_FAILURE;
+    if (sfoFixture.size() > spx3::kPs3IsoSectorSize) SPX3_TEST_FAIL();
     const size_t sfoOffset = 20 * spx3::kPs3IsoSectorSize;
     std::copy(sfoFixture.begin(), sfoFixture.end(), disc.begin() + sfoOffset);
     // Update the ISO directory record with the exact SFO length.
@@ -200,13 +201,13 @@ int main() {
         std::fprintf(stderr, "ISO SFO metadata test failed: parsed=%d title='%s' id='%s' version='%s'\\n",
             parsedIsoMetadata ? 1 : 0, isoMetadata.title.c_str(),
             isoMetadata.title_id.c_str(), isoMetadata.app_version.c_str());
-        return EXIT_FAILURE;
+        SPX3_TEST_FAIL();
     }
-    if (spx3::memory::CoverCountLimitForProfile(spx3::memory::MemoryProfile::Economy, false) != 24U) return EXIT_FAILURE;
-    if (spx3::memory::CoverCountLimitForProfile(spx3::memory::MemoryProfile::Performance, false) != 128U) return EXIT_FAILURE;
-    if (spx3::memory::CoverCountLimitForProfile(spx3::memory::MemoryProfile::Performance, true) != 32U) return EXIT_FAILURE;
-    if (spx3::memory::IsoReadLimitForProfile(spx3::memory::MemoryProfile::Economy) != 4U * 1024U * 1024U) return EXIT_FAILURE;
-    if (spx3::memory::IsoReadLimitForProfile(spx3::memory::MemoryProfile::Balanced) != 8U * 1024U * 1024U) return EXIT_FAILURE;
+    if (spx3::memory::CoverCountLimitForProfile(spx3::memory::MemoryProfile::Economy, false) != 24U) SPX3_TEST_FAIL();
+    if (spx3::memory::CoverCountLimitForProfile(spx3::memory::MemoryProfile::Performance, false) != 128U) SPX3_TEST_FAIL();
+    if (spx3::memory::CoverCountLimitForProfile(spx3::memory::MemoryProfile::Performance, true) != 32U) SPX3_TEST_FAIL();
+    if (spx3::memory::IsoReadLimitForProfile(spx3::memory::MemoryProfile::Economy) != 4U * 1024U * 1024U) SPX3_TEST_FAIL();
+    if (spx3::memory::IsoReadLimitForProfile(spx3::memory::MemoryProfile::Balanced) != 8U * 1024U * 1024U) SPX3_TEST_FAIL();
 
     // PPU interpreter smoke coverage: addi, add, store/load, branch and invalid opcode.
     {
@@ -214,19 +215,19 @@ int main() {
         auto put = [&cpu](std::uint64_t at, std::uint32_t instruction) {
             return cpu.Write32(at, instruction);
         };
-        if (!put(0, (14U << 26) | (3U << 21) | 5U)) return EXIT_FAILURE; // addi r3,0,5
-        if (!put(4, (14U << 26) | (4U << 21) | 7U)) return EXIT_FAILURE; // addi r4,0,7
-        if (!put(8, (31U << 26) | (5U << 21) | (3U << 16) | (4U << 11) | (266U << 1))) return EXIT_FAILURE; // add r5,r3,r4
-        if (!put(12, (36U << 26) | (5U << 21) | 64U)) return EXIT_FAILURE; // stw r5,64(0)
-        if (!put(16, (32U << 26) | (6U << 21) | 64U)) return EXIT_FAILURE; // lwz r6,64(0)
-        if (!put(20, 0x48000008U)) return EXIT_FAILURE; // b +8
-        if (!put(24, 0xFFFFFFFFU)) return EXIT_FAILURE; // skipped illegal word
-        if (!put(28, 0xFFFFFFFFU)) return EXIT_FAILURE;
-        for (int n=0;n<6;++n) if (cpu.Step()!=spx3::ppu::StepResult::Executed) return EXIT_FAILURE;
-        if (cpu.state().gpr[3]!=5 || cpu.state().gpr[4]!=7 || cpu.state().gpr[5]!=12 || cpu.state().gpr[6]!=12) return EXIT_FAILURE;
-        if (cpu.state().pc!=28) return EXIT_FAILURE;
-        if (cpu.Step()!=spx3::ppu::StepResult::InvalidInstruction) return EXIT_FAILURE;
-        if (cpu.state().pc!=32) return EXIT_FAILURE;
+        if (!put(0, (14U << 26) | (3U << 21) | 5U)) SPX3_TEST_FAIL(); // addi r3,0,5
+        if (!put(4, (14U << 26) | (4U << 21) | 7U)) SPX3_TEST_FAIL(); // addi r4,0,7
+        if (!put(8, (31U << 26) | (5U << 21) | (3U << 16) | (4U << 11) | (266U << 1))) SPX3_TEST_FAIL(); // add r5,r3,r4
+        if (!put(12, (36U << 26) | (5U << 21) | 64U)) SPX3_TEST_FAIL(); // stw r5,64(0)
+        if (!put(16, (32U << 26) | (6U << 21) | 64U)) SPX3_TEST_FAIL(); // lwz r6,64(0)
+        if (!put(20, 0x48000008U)) SPX3_TEST_FAIL(); // b +8
+        if (!put(24, 0xFFFFFFFFU)) SPX3_TEST_FAIL(); // skipped illegal word
+        if (!put(28, 0xFFFFFFFFU)) SPX3_TEST_FAIL();
+        for (int n=0;n<6;++n) if (cpu.Step()!=spx3::ppu::StepResult::Executed) SPX3_TEST_FAIL();
+        if (cpu.state().gpr[3]!=5 || cpu.state().gpr[4]!=7 || cpu.state().gpr[5]!=12 || cpu.state().gpr[6]!=12) SPX3_TEST_FAIL();
+        if (cpu.state().pc!=28) SPX3_TEST_FAIL();
+        if (cpu.Step()!=spx3::ppu::StepResult::InvalidInstruction) SPX3_TEST_FAIL();
+        if (cpu.state().pc!=32) SPX3_TEST_FAIL();
     }
 
     // Conditional branch and compare instruction coverage.
@@ -235,25 +236,25 @@ int main() {
         const std::uint32_t cmpwi = (11U << 26) | (3U << 16) | 5U;
         const std::uint32_t bcEq = (16U << 26) | (12U << 21) | (2U << 16) | 8U;
         if (!cpu.Write32(0, cmpwi) || !cpu.Write32(4, bcEq) ||
-            !cpu.Write32(8, 0xFFFFFFFFU) || !cpu.Write32(12, 0xFFFFFFFFU)) return EXIT_FAILURE;
+            !cpu.Write32(8, 0xFFFFFFFFU) || !cpu.Write32(12, 0xFFFFFFFFU)) SPX3_TEST_FAIL();
         cpu.state().gpr[3] = 5;
-        if (cpu.Step() != spx3::ppu::StepResult::Executed) return EXIT_FAILURE;
-        if (((cpu.state().cr >> 28) & 0xFU) != 0x2U) return EXIT_FAILURE;
-        if (cpu.Step() != spx3::ppu::StepResult::Executed || cpu.state().pc != 12) return EXIT_FAILURE;
-        if (cpu.Step() != spx3::ppu::StepResult::InvalidInstruction) return EXIT_FAILURE;
+        if (cpu.Step() != spx3::ppu::StepResult::Executed) SPX3_TEST_FAIL();
+        if (((cpu.state().cr >> 28) & 0xFU) != 0x2U) SPX3_TEST_FAIL();
+        if (cpu.Step() != spx3::ppu::StepResult::Executed || cpu.state().pc != 12) SPX3_TEST_FAIL();
+        if (cpu.Step() != spx3::ppu::StepResult::InvalidInstruction) SPX3_TEST_FAIL();
     }
 
     // 64-bit PowerPC load/store and byte/halfword access coverage.
     {
         spx3::ppu::Interpreter cpu(128);
         cpu.state().gpr[7] = 0x1122334455667788ULL;
-        if (!cpu.Write32(0, (62U << 26) | (7U << 21) | 64U)) return EXIT_FAILURE; // std r7,64(0)
-        if (!cpu.Write32(4, (58U << 26) | (8U << 21) | 64U)) return EXIT_FAILURE; // ld r8,64(0)
-        if (cpu.Step()!=spx3::ppu::StepResult::Executed || cpu.Step()!=spx3::ppu::StepResult::Executed) return EXIT_FAILURE;
-        if (cpu.state().gpr[8] != 0x1122334455667788ULL) return EXIT_FAILURE;
+        if (!cpu.Write32(0, (62U << 26) | (7U << 21) | 64U)) SPX3_TEST_FAIL(); // std r7,64(0)
+        if (!cpu.Write32(4, (58U << 26) | (8U << 21) | 64U)) SPX3_TEST_FAIL(); // ld r8,64(0)
+        if (cpu.Step()!=spx3::ppu::StepResult::Executed || cpu.Step()!=spx3::ppu::StepResult::Executed) SPX3_TEST_FAIL();
+        if (cpu.state().gpr[8] != 0x1122334455667788ULL) SPX3_TEST_FAIL();
         std::uint64_t loaded = 0;
-        if (!cpu.Read64(64, loaded) || loaded != cpu.state().gpr[7]) return EXIT_FAILURE;
-        if (cpu.Read64(124, loaded)) return EXIT_FAILURE;
+        if (!cpu.Read64(64, loaded) || loaded != cpu.state().gpr[7]) SPX3_TEST_FAIL();
+        if (cpu.Read64(124, loaded)) SPX3_TEST_FAIL();
     }
 
     // PPU special-register and rotate-mask tests.
@@ -262,13 +263,13 @@ int main() {
         cpu.state().lr = 0x40;
         // mfspr r9,LR (SPR field encoding is split between bits 11..20)
         const std::uint32_t mflr = (31U << 26) | (9U << 21) | (8U << 16) | (339U << 1);
-        if (!cpu.Write32(0, mflr)) return EXIT_FAILURE;
-        if (cpu.Step()!=spx3::ppu::StepResult::Executed || cpu.state().gpr[9]!=0x40) return EXIT_FAILURE;
+        if (!cpu.Write32(0, mflr)) SPX3_TEST_FAIL();
+        if (cpu.Step()!=spx3::ppu::StepResult::Executed || cpu.state().gpr[9]!=0x40) SPX3_TEST_FAIL();
         cpu.state().gpr[3] = 0x000000FFU;
         // rlwinm r4,r3,8,0,31
         const std::uint32_t rlwinm = (21U << 26) | (3U << 21) | (4U << 16) | (8U << 11) | (0U << 6) | (31U << 1);
-        if (!cpu.Write32(4, rlwinm)) return EXIT_FAILURE;
-        if (cpu.Step()!=spx3::ppu::StepResult::Executed || cpu.state().gpr[4]!=0xFF00U) return EXIT_FAILURE;
+        if (!cpu.Write32(4, rlwinm)) SPX3_TEST_FAIL();
+        if (cpu.Step()!=spx3::ppu::StepResult::Executed || cpu.state().gpr[4]!=0xFF00U) SPX3_TEST_FAIL();
     }
 
     // PPU exception entry and data-address fault reporting.
@@ -276,32 +277,32 @@ int main() {
         spx3::ppu::Interpreter cpu(1024);
         cpu.state().pc = 0x1000;
         const auto result = cpu.Step();
-        if (result != spx3::ppu::StepResult::Exception) return EXIT_FAILURE;
-        if (cpu.state().pc != 0x300 || cpu.state().srr0 != 0x1000 || cpu.state().dar != 0x1000) return EXIT_FAILURE;
+        if (result != spx3::ppu::StepResult::Exception) SPX3_TEST_FAIL();
+        if (cpu.state().pc != 0x300 || cpu.state().srr0 != 0x1000 || cpu.state().dar != 0x1000) SPX3_TEST_FAIL();
         cpu.state().srr0 = 0x20;
-        if (!cpu.Write32(0x300, (19U << 26) | (50U << 1))) return EXIT_FAILURE;
+        if (!cpu.Write32(0x300, (19U << 26) | (50U << 1))) SPX3_TEST_FAIL();
         cpu.state().pc = 0x300;
-        if (cpu.Step() != spx3::ppu::StepResult::Executed || cpu.state().pc != 0x20) return EXIT_FAILURE;
+        if (cpu.Step() != spx3::ppu::StepResult::Executed || cpu.state().pc != 0x20) SPX3_TEST_FAIL();
     }
 
     // Sparse PS3 address-space tests.
     {
         spx3::memory::AddressSpace guest;
         std::uint32_t word=0xFFFFFFFFU;
-        if(!guest.Read32(0x1000,word)||word!=0){std::fprintf(stderr,"AS1 read zero\\n");return EXIT_FAILURE;}
-        if(!guest.Write32(0x1000,0x12345678U)||!guest.Read32(0x1000,word)||word!=0x12345678U){std::fprintf(stderr,"AS2 word=%x\\n",word);return EXIT_FAILURE;}
+        if(!guest.Read32(0x1000,word)||word!=0){std::fprintf(stderr,"AS1 read zero\\n");SPX3_TEST_FAIL();}
+        if(!guest.Write32(0x1000,0x12345678U)||!guest.Read32(0x1000,word)||word!=0x12345678U){std::fprintf(stderr,"AS2 word=%x\\n",word);SPX3_TEST_FAIL();}
         const std::uint8_t payload[4]={0xAA,0xBB,0xCC,0xDD};std::uint8_t restored[4]={};
-        if(!guest.Write(0x1FFE,payload,4)||!guest.Read(0x1FFE,restored,4)){std::fprintf(stderr,"AS3 cross page\\n");return EXIT_FAILURE;}
-        for(unsigned i=0;i<4;++i)if(payload[i]!=restored[i]){std::fprintf(stderr,"AS4 byte %u\\n",i);return EXIT_FAILURE;}
-        if(guest.Read32(0x10000000ULL,word)){std::fprintf(stderr,"AS5 unmapped\\n");return EXIT_FAILURE;}
-        if(guest.CommittedPageCount()!=2||guest.CommittedBytes()!=2*spx3::memory::AddressSpace::kPageSize){std::fprintf(stderr,"AS6 pages=%zu bytes=%zu\\n",guest.CommittedPageCount(),guest.CommittedBytes());return EXIT_FAILURE;}
+        if(!guest.Write(0x1FFE,payload,4)||!guest.Read(0x1FFE,restored,4)){std::fprintf(stderr,"AS3 cross page\\n");SPX3_TEST_FAIL();}
+        for(unsigned i=0;i<4;++i)if(payload[i]!=restored[i]){std::fprintf(stderr,"AS4 byte %u\\n",i);SPX3_TEST_FAIL();}
+        if(guest.Read32(0x10000000ULL,word)){std::fprintf(stderr,"AS5 unmapped\\n");SPX3_TEST_FAIL();}
+        if(guest.CommittedPageCount()!=2||guest.CommittedBytes()!=2*spx3::memory::AddressSpace::kPageSize){std::fprintf(stderr,"AS6 pages=%zu bytes=%zu\\n",guest.CommittedPageCount(),guest.CommittedBytes());SPX3_TEST_FAIL();}
         spx3::memory::AddressSpace protectedSpace({{0x1000,0x1000,true,false}});
         const std::uint8_t byte=1;
-        if(protectedSpace.Write(0x1000,&byte,1)||!protectedSpace.Read(0x1000,&restored[0],1)){std::fprintf(stderr,"AS7 permissions\\n");return EXIT_FAILURE;}
+        if(protectedSpace.Write(0x1000,&byte,1)||!protectedSpace.Read(0x1000,&restored[0],1)){std::fprintf(stderr,"AS7 permissions\\n");SPX3_TEST_FAIL();}
         spx3::memory::AddressSpace capped({{0x1000,0x10000,true,true}},4096);
-        if(!capped.Write(0x1000,&byte,1))return EXIT_FAILURE;
-        if(capped.Write(0x2000,&byte,1))return EXIT_FAILURE;
-        if(capped.CommittedBytes()!=4096||capped.MaximumCommittedBytes()!=4096)return EXIT_FAILURE;
+        if(!capped.Write(0x1000,&byte,1))SPX3_TEST_FAIL();
+        if(capped.Write(0x2000,&byte,1))SPX3_TEST_FAIL();
+        if(capped.CommittedBytes()!=4096||capped.MaximumCommittedBytes()!=4096)SPX3_TEST_FAIL();
     }
     return EXIT_SUCCESS;
 }
