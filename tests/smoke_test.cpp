@@ -272,13 +272,13 @@ int main() {
 
     // PPU exception entry and data-address fault reporting.
     {
-        spx3::ppu::Interpreter cpu(64);
-        cpu.state().pc = 0x100;
+        spx3::ppu::Interpreter cpu(1024);
+        cpu.state().pc = 0x1000;
         const auto result = cpu.Step();
         if (result != spx3::ppu::StepResult::Exception) return EXIT_FAILURE;
-        if (cpu.state().pc != 0x300 || cpu.state().srr0 != 0x100 || cpu.state().dar != 0x100) return EXIT_FAILURE;
+        if (cpu.state().pc != 0x300 || cpu.state().srr0 != 0x1000 || cpu.state().dar != 0x1000) return EXIT_FAILURE;
         cpu.state().srr0 = 0x20;
-        if (!cpu.Write32(0x300, (31U << 26) | (3U << 21) | (4U << 16) | (32U << 1))) return EXIT_FAILURE;
+        if (!cpu.Write32(0x300, (19U << 26) | (50U << 1))) return EXIT_FAILURE;
         cpu.state().pc = 0x300;
         if (cpu.Step() != spx3::ppu::StepResult::Executed || cpu.state().pc != 0x20) return EXIT_FAILURE;
     }
