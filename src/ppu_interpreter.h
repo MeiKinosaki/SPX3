@@ -238,7 +238,7 @@ public:
                 return StepResult::Executed;
             }
             if (xo == 339U) { // mfspr
-                const unsigned spr = ((op >> 16) & 31U) << 5 | ((op >> 11) & 31U);
+                const unsigned spr = ((op >> 16) & 31U) | (((op >> 11) & 31U) << 5);
                 std::uint64_t value = 0;
                 if (!ReadSpecialRegister(spr, value)) return StepResult::InvalidInstruction;
                 state_.gpr[rt] = value;
@@ -262,7 +262,7 @@ public:
             if (xo == 444U) { state_.gpr[ra] = state_.gpr[rt] | state_.gpr[rb]; return StepResult::Executed; } // or
             return StepResult::InvalidInstruction;
         }
-        default: return RaiseException(0x700, op);
+        default: return StepResult::InvalidInstruction;
         }
     }
 private:
