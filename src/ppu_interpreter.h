@@ -202,8 +202,13 @@ public:
             state_.pc = (op & 2U) ? static_cast<std::uint64_t>(signedDisplacement) : current + signedDisplacement;
             return StepResult::Executed;
         }
-        case 19: { // bclr (including canonical blr)
-            if (((op >> 1) & 1023U) != 16U) return StepResult::InvalidInstruction;
+        case 19: {
+            const unsigned xo = (op >> 1) & 1023U;
+            if (xo == 50U) { // rfi: minimal SRR0 return; MSR restoration pending
+                state_.pc = state_.srr0;
+                return StepResult::Executed;
+            }
+            if (xo != 16U) return StepResult::InvalidInstruction; // bclr / blr
             const unsigned bo = (op >> 21) & 31U;
             const unsigned bi = (op >> 16) & 31U;
             const std::uint64_t target = state_.lr & ~std::uint64_t(3);
