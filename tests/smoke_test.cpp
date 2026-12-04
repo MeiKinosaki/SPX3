@@ -295,7 +295,7 @@ int main() {
         for(unsigned i=0;i<4;++i)if(payload[i]!=restored[i]){std::fprintf(stderr,"AS4 byte %u\\n",i);return EXIT_FAILURE;}
         if(guest.Read32(0x10000000ULL,word)){std::fprintf(stderr,"AS5 unmapped\\n");return EXIT_FAILURE;}
         if(guest.CommittedPageCount()!=2||guest.CommittedBytes()!=2*spx3::memory::AddressSpace::kPageSize){std::fprintf(stderr,"AS6 pages=%zu bytes=%zu\\n",guest.CommittedPageCount(),guest.CommittedBytes());return EXIT_FAILURE;}
-        const spx3::memory::AddressSpace protectedSpace({{0x1000,0x1000,true,false}});
+        spx3::memory::AddressSpace protectedSpace({{0x1000,0x1000,true,false}});
         const std::uint8_t byte=1;
         if(protectedSpace.Write(0x1000,&byte,1)||!protectedSpace.Read(0x1000,&restored[0],1)){std::fprintf(stderr,"AS7 permissions\\n");return EXIT_FAILURE;}
     }
