@@ -51,6 +51,34 @@ public:
         memory_[p+3] = static_cast<std::uint8_t>(value);
         return true;
     }
+    static std::uint64_t RotateLeft64(std::uint64_t value, unsigned shift) noexcept {
+        shift &= 63U;
+        return shift ? ((value << shift) | (value >> (64U - shift))) : value;
+    }
+    static std::uint64_t Mask32(unsigned mb, unsigned me) noexcept {
+        std::uint64_t mask = 0;
+        for (unsigned bit = 0; bit < 32; ++bit) {
+            const bool selected = mb <= me ? (bit >= mb && bit <= me) : (bit >= mb || bit <= me);
+            if (selected) mask |= (std::uint64_t(1) << (31U - bit));
+        }
+        return mask;
+    }
+    bool ReadSpecialRegister(unsigned spr, std::uint64_t& value) const noexcept {
+        switch (spr) {
+        case 1: value = state_.xer; return true;
+        case 8: value = state_.lr; return true;
+        case 9: value = state_.ctr; return true;
+        default: return false;
+        }
+    }
+    bool WriteSpecialRegister(unsigned spr, std::uint64_t value) noexcept {
+        switch (spr) {
+        case 1: state_.xer = static_cast<std::uint32_t>(value); return true;
+        case 8: state_.lr = value; return true;
+        case 9: state_.ctr = value; return true;
+        default: return false;
+        }
+    }
     bool BranchCondition(unsigned bo, unsigned bi) noexcept {
         bool ctrOk = true;
         bool condOk = true;
@@ -164,12 +192,53 @@ public:
             if (BranchCondition(bo, bi)) state_.pc = target;
             return StepResult::Executed;
         }
+        case 21: { // rlwinm (32-bit rotate and mask)
+            const unsigned sh = (op >> 11) & 31U;
+            const unsigned mb = (op >> 6) & 31U;
+            const unsigned me = (op >> 1) & 31U;
+            const std::uint32_t source = static_cast<std::uint32_t>(state_.gpr[rt]);
+            const std::uint32_t rotated = sh ? ((source << sh) | (source >> (32U - sh))) : source;
+            const std::uint32_t mask = static_cast<std::uint32_t>(Mask32(mb, me));
+            state_.gpr[ra] = rotated & mask;
+            if (op & 1U) SetCrField(0, state_.gpr[ra], 0, true);
+            return StepResult::Executed;
+        }
         case 31: {
             const unsigned xo = (op >> 1) & 1023U;
+            if (xo == 19U) { state_.gpr[rt] = state_.cr; return StepResult::Executed; } // mfcr
+            if (xo == 144U) { // mtcrf
+                const unsigned fxm = (op >> 12) & 0xFFU;
+                const std::uint32_t source = static_cast<std::uint32_t>(state_.gpr[rt]);
+                for (unsigned field = 0; field < 8; ++field) {
+                    if (fxm & (1U << (7U - field))) {
+                        const unsigned shift = 28U - field * 4U;
+                        state_.cr = (state_.cr & ~(0xFU << shift)) | (source & (0xFU << shift));
+                    }
+                }
+                return StepResult::Executed;
+            }
+            if (xo == 339U || xo == 467U) { // mfspr
+                const unsigned spr = ((op >> 16) & 31U) << 5 | ((op >> 11) & 31U);
+                std::uint64_t value = 0;
+                if (!ReadSpecialRegister(spr, value)) return StepResult::InvalidInstruction;
+                state_.gpr[rt] = value;
+                return StepResult::Executed;
+            }
+            if (xo == 467U + 1U) { // mtspr
+                const unsigned spr = ((op >> 16) & 31U) << 5 | ((op >> 11) & 31U);
+                if (!WriteSpecialRegister(spr, state_.gpr[rt])) return StepResult::InvalidInstruction;
+                return StepResult::Executed;
+            }
             if (xo == 40U) { state_.gpr[rt] = state_.gpr[rb] - state_.gpr[ra]; return StepResult::Executed; } // subf
             if (xo == 266U) { state_.gpr[rt] = state_.gpr[ra] + state_.gpr[rb]; return StepResult::Executed; } // add
             if (xo == 0U) { SetCrField((op >> 23) & 7U, state_.gpr[ra], state_.gpr[rb], true); return StepResult::Executed; } // cmp
             if (xo == 32U) { SetCrField((op >> 23) & 7U, state_.gpr[ra], state_.gpr[rb], false); return StepResult::Executed; } // cmpl
+            if (xo == 28U) { state_.gpr[ra] = state_.gpr[rt] & state_.gpr[rb]; return StepResult::Executed; } // and
+            if (xo == 60U) { state_.gpr[ra] = state_.gpr[rt] & ~state_.gpr[rb]; return StepResult::Executed; } // andc
+            if (xo == 124U) { state_.gpr[ra] = ~(state_.gpr[rt] | state_.gpr[rb]); return StepResult::Executed; } // nor
+            if (xo == 316U) { state_.gpr[ra] = state_.gpr[rt] ^ state_.gpr[rb]; return StepResult::Executed; } // xor
+            if (xo == 536U) { state_.gpr[ra] = state_.gpr[rt] >> (state_.gpr[rb] & 63U); return StepResult::Executed; } // srw/srd subset
+            if (xo == 24U) { state_.gpr[ra] = static_cast<std::uint32_t>(state_.gpr[rt]) << (state_.gpr[rb] & 31U); return StepResult::Executed; } // slw
             if (xo == 444U) { state_.gpr[ra] = state_.gpr[rt] | state_.gpr[rb]; return StepResult::Executed; } // or
             return StepResult::InvalidInstruction;
         }
