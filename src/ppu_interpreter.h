@@ -13,8 +13,13 @@ struct State {
     std::uint32_t cr = 0;
     std::uint32_t xer = 0;
     bool halted = false;
+    std::uint64_t srr0 = 0;
+    std::uint64_t srr1 = 0;
+    std::uint64_t dar = 0;
+    std::uint32_t dsisr = 0;
+    std::uint64_t exception_vector = 0x700;
 };
-enum class StepResult { Executed, Halted, InvalidInstruction, MemoryFault };
+enum class StepResult { Executed, Halted, InvalidInstruction, MemoryFault, Exception };
 class Interpreter {
 public:
     explicit Interpreter(std::size_t memorySize) : memory_(memorySize, 0) {}
@@ -66,6 +71,10 @@ public:
     bool ReadSpecialRegister(unsigned spr, std::uint64_t& value) const noexcept {
         switch (spr) {
         case 1: value = state_.xer; return true;
+        case 26: value = state_.srr0; return true;
+        case 27: value = state_.srr1; return true;
+        case 19: value = state_.dar; return true;
+        case 18: value = state_.dsisr; return true;
         case 8: value = state_.lr; return true;
         case 9: value = state_.ctr; return true;
         default: return false;
@@ -74,6 +83,8 @@ public:
     bool WriteSpecialRegister(unsigned spr, std::uint64_t value) noexcept {
         switch (spr) {
         case 1: state_.xer = static_cast<std::uint32_t>(value); return true;
+        case 26: state_.srr0 = value; return true;
+        case 27: state_.srr1 = value; return true;
         case 8: state_.lr = value; return true;
         case 9: state_.ctr = value; return true;
         default: return false;
@@ -100,10 +111,18 @@ public:
         else nibble = 0x4U;
         state_.cr = (state_.cr & ~(0xFU << shift)) | (nibble << shift);
     }
+    StepResult RaiseException(std::uint64_t vector, std::uint32_t syndrome = 0) noexcept {
+        state_.srr0 = state_.pc;
+        state_.srr1 = 0;
+        state_.dsisr = syndrome;
+        state_.exception_vector = vector;
+        state_.pc = vector;
+        return StepResult::Exception;
+    }
     StepResult Step() noexcept {
         if (state_.halted) return StepResult::Halted;
         std::uint32_t op = 0;
-        if (!Read32(state_.pc, op)) return StepResult::MemoryFault;
+        if (!Read32(state_.pc, op)) { state_.dar = state_.pc; return RaiseException(0x300, 0x40000000U); }
         const std::uint64_t current = state_.pc;
         state_.pc += 4;
         const unsigned primary = op >> 26;
@@ -124,23 +143,23 @@ public:
         case 28: state_.gpr[ra] = state_.gpr[rt] & uimm; state_.cr = (state_.cr & 0x0fffffffU) | ((state_.gpr[ra] == 0 ? 2U : (state_.gpr[ra] >> 63 ? 8U : 4U)) << 28); return StepResult::Executed; // andi.
         case 32: { // lwz
             const std::uint64_t address = (ra ? state_.gpr[ra] : 0) + static_cast<std::uint64_t>(simm);
-            std::uint32_t value = 0; if (!Read32(address, value)) return StepResult::MemoryFault;
+            std::uint32_t value = 0; if (!Read32(address, value)) { state_.dar = address; return RaiseException(0x300, 0x40000000U); }
             state_.gpr[rt] = value; return StepResult::Executed;
         }
         case 34: { // lbz
             const std::uint64_t address = (ra ? state_.gpr[ra] : 0) + static_cast<std::uint64_t>(simm);
-            if (address >= memory_.size()) return StepResult::MemoryFault;
+            if (address >= memory_.size()) { state_.dar = address; return RaiseException(0x300, 0x40000000U); }
             state_.gpr[rt] = memory_[static_cast<std::size_t>(address)]; return StepResult::Executed;
         }
         case 40: { // lhz
             const std::uint64_t address = (ra ? state_.gpr[ra] : 0) + static_cast<std::uint64_t>(simm);
-            if (address > memory_.size() || memory_.size() - static_cast<std::size_t>(address) < 2 || (address & 1U)) return StepResult::MemoryFault;
+            if (address > memory_.size() || memory_.size() - static_cast<std::size_t>(address) < 2 || (address & 1U)) { state_.dar = address; return RaiseException(0x300, 0x40000000U); }
             const auto p = static_cast<std::size_t>(address);
             state_.gpr[rt] = (std::uint16_t(memory_[p]) << 8) | memory_[p+1]; return StepResult::Executed;
         }
         case 36: { // stw
             const std::uint64_t address = (ra ? state_.gpr[ra] : 0) + static_cast<std::uint64_t>(simm);
-            if (!Write32(address, static_cast<std::uint32_t>(state_.gpr[rt]))) return StepResult::MemoryFault;
+            if (!Write32(address, static_cast<std::uint32_t>(state_.gpr[rt]))) { state_.dar = address; return RaiseException(0x300, 0x42000000U); }
             return StepResult::Executed;
         }
         case 16: { // bc / bcl
@@ -166,14 +185,14 @@ public:
             if ((op & 3U) != 0) return StepResult::InvalidInstruction;
             const std::int64_t displacement = static_cast<std::int16_t>(op & 0xFFFCU);
             const std::uint64_t address = (ra ? state_.gpr[ra] : 0) + static_cast<std::uint64_t>(displacement);
-            std::uint64_t value = 0; if (!Read64(address, value)) return StepResult::MemoryFault;
+            std::uint64_t value = 0; if (!Read64(address, value)) { state_.dar = address; return RaiseException(0x300, 0x40000000U); }
             state_.gpr[rt] = value; return StepResult::Executed;
         }
         case 62: { // std (DS-form, XO=0)
             if ((op & 3U) != 0) return StepResult::InvalidInstruction;
             const std::int64_t displacement = static_cast<std::int16_t>(op & 0xFFFCU);
             const std::uint64_t address = (ra ? state_.gpr[ra] : 0) + static_cast<std::uint64_t>(displacement);
-            if (!Write64(address, state_.gpr[rt])) return StepResult::MemoryFault;
+            if (!Write64(address, state_.gpr[rt])) { state_.dar = address; return RaiseException(0x300, 0x42000000U); }
             return StepResult::Executed;
         }
         case 18: { // b / bl
@@ -206,6 +225,7 @@ public:
         case 31: {
             const unsigned xo = (op >> 1) & 1023U;
             if (xo == 19U) { state_.gpr[rt] = state_.cr; return StepResult::Executed; } // mfcr
+            if (xo == 146U) { state_.pc = state_.srr0; return StepResult::Executed; } // rfi (minimal return)
             if (xo == 144U) { // mtcrf
                 const unsigned fxm = (op >> 12) & 0xFFU;
                 const std::uint32_t source = static_cast<std::uint32_t>(state_.gpr[rt]);
@@ -242,7 +262,7 @@ public:
             if (xo == 444U) { state_.gpr[ra] = state_.gpr[rt] | state_.gpr[rb]; return StepResult::Executed; } // or
             return StepResult::InvalidInstruction;
         }
-        default: return StepResult::InvalidInstruction;
+        default: return RaiseException(0x700, op);
         }
     }
 private:
