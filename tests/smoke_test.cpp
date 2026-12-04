@@ -269,5 +269,18 @@ int main() {
         if (!cpu.Write32(4, rlwinm)) return EXIT_FAILURE;
         if (cpu.Step()!=spx3::ppu::StepResult::Executed || cpu.state().gpr[4]!=0xFF00U) return EXIT_FAILURE;
     }
+
+    // PPU exception entry and data-address fault reporting.
+    {
+        spx3::ppu::Interpreter cpu(64);
+        cpu.state().pc = 0x100;
+        const auto result = cpu.Step();
+        if (result != spx3::ppu::StepResult::Exception) return EXIT_FAILURE;
+        if (cpu.state().pc != 0x300 || cpu.state().srr0 != 0x100 || cpu.state().dar != 0x100) return EXIT_FAILURE;
+        cpu.state().srr0 = 0x20;
+        if (!cpu.Write32(0x300, (31U << 26) | (3U << 21) | (4U << 16) | (32U << 1))) return EXIT_FAILURE;
+        cpu.state().pc = 0x300;
+        if (cpu.Step() != spx3::ppu::StepResult::Executed || cpu.state().pc != 0x20) return EXIT_FAILURE;
+    }
     return EXIT_SUCCESS;
 }
