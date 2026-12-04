@@ -227,5 +227,19 @@ int main() {
         if (cpu.Step()!=spx3::ppu::StepResult::InvalidInstruction) return EXIT_FAILURE;
         if (cpu.state().pc!=32) return EXIT_FAILURE;
     }
+
+    // Conditional branch and compare instruction coverage.
+    {
+        spx3::ppu::Interpreter cpu(128);
+        const std::uint32_t cmpwi = (11U << 26) | (3U << 16) | 5U;
+        const std::uint32_t bcEq = (16U << 26) | (12U << 21) | (2U << 16) | 8U;
+        if (!cpu.Write32(0, cmpwi) || !cpu.Write32(4, bcEq) ||
+            !cpu.Write32(8, 0xFFFFFFFFU) || !cpu.Write32(12, 0xFFFFFFFFU)) return EXIT_FAILURE;
+        cpu.state().gpr[3] = 5;
+        if (cpu.Step() != spx3::ppu::StepResult::Executed) return EXIT_FAILURE;
+        if (((cpu.state().cr >> 28) & 0xFU) != 0x2U) return EXIT_FAILURE;
+        if (cpu.Step() != spx3::ppu::StepResult::Executed || cpu.state().pc != 12) return EXIT_FAILURE;
+        if (cpu.Step() != spx3::ppu::StepResult::InvalidInstruction) return EXIT_FAILURE;
+    }
     return EXIT_SUCCESS;
 }
