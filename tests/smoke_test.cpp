@@ -254,5 +254,20 @@ int main() {
         if (!cpu.Read64(64, loaded) || loaded != cpu.state().gpr[7]) return EXIT_FAILURE;
         if (cpu.Read64(124, loaded)) return EXIT_FAILURE;
     }
+
+    // PPU special-register and rotate-mask tests.
+    {
+        spx3::ppu::Interpreter cpu(128);
+        cpu.state().lr = 0x40;
+        // mfspr r9,LR (SPR field encoding is split between bits 11..20)
+        const std::uint32_t mflr = (31U << 26) | (9U << 21) | (8U << 16) | (339U << 1);
+        if (!cpu.Write32(0, mflr)) return EXIT_FAILURE;
+        if (cpu.Step()!=spx3::ppu::StepResult::Executed || cpu.state().gpr[9]!=0x40) return EXIT_FAILURE;
+        cpu.state().gpr[3] = 0x000000FFU;
+        // rlwinm r4,r3,8,0,31
+        const std::uint32_t rlwinm = (21U << 26) | (3U << 21) | (4U << 16) | (8U << 11) | (0U << 6) | (31U << 1);
+        if (!cpu.Write32(4, rlwinm)) return EXIT_FAILURE;
+        if (cpu.Step()!=spx3::ppu::StepResult::Executed || cpu.state().gpr[4]!=0xFF00U) return EXIT_FAILURE;
+    }
     return EXIT_SUCCESS;
 }
