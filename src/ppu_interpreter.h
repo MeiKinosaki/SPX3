@@ -217,14 +217,14 @@ public:
                 }
                 return StepResult::Executed;
             }
-            if (xo == 339U || xo == 467U) { // mfspr
+            if (xo == 339U) { // mfspr
                 const unsigned spr = ((op >> 16) & 31U) << 5 | ((op >> 11) & 31U);
                 std::uint64_t value = 0;
                 if (!ReadSpecialRegister(spr, value)) return StepResult::InvalidInstruction;
                 state_.gpr[rt] = value;
                 return StepResult::Executed;
             }
-            if (xo == 467U + 1U) { // mtspr
+            if (xo == 467U) { // mtspr
                 const unsigned spr = ((op >> 16) & 31U) << 5 | ((op >> 11) & 31U);
                 if (!WriteSpecialRegister(spr, state_.gpr[rt])) return StepResult::InvalidInstruction;
                 return StepResult::Executed;
