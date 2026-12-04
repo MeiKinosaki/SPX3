@@ -29,6 +29,19 @@ public:
                 (std::uint32_t(memory_[p+2]) << 8) | std::uint32_t(memory_[p+3]);
         return true;
     }
+    bool Read64(std::uint64_t address, std::uint64_t& value) const noexcept {
+        if (address > memory_.size() || memory_.size() - static_cast<std::size_t>(address) < 8 || (address & 3U)) return false;
+        const auto p = static_cast<std::size_t>(address);
+        value = 0;
+        for (unsigned i = 0; i < 8; ++i) value = (value << 8) | memory_[p + i];
+        return true;
+    }
+    bool Write64(std::uint64_t address, std::uint64_t value) noexcept {
+        if (address > memory_.size() || memory_.size() - static_cast<std::size_t>(address) < 8 || (address & 3U)) return false;
+        const auto p = static_cast<std::size_t>(address);
+        for (unsigned i = 0; i < 8; ++i) memory_[p + i] = static_cast<std::uint8_t>(value >> (56U - i * 8U));
+        return true;
+    }
     bool Write32(std::uint64_t address, std::uint32_t value) noexcept {
         if (address > memory_.size() || memory_.size() - static_cast<std::size_t>(address) < 4 || (address & 3U)) return false;
         const auto p = static_cast<std::size_t>(address);
@@ -120,6 +133,20 @@ public:
             const std::uint64_t address = (ra ? state_.gpr[ra] : 0) + static_cast<std::uint64_t>(simm);
             if (address > memory_.size() || memory_.size() - static_cast<std::size_t>(address) < 2 || (address & 1U)) return StepResult::MemoryFault;
             const auto p = static_cast<std::size_t>(address); memory_[p] = static_cast<std::uint8_t>(state_.gpr[rt] >> 8); memory_[p+1] = static_cast<std::uint8_t>(state_.gpr[rt]); return StepResult::Executed;
+        }
+        case 58: { // ld (DS-form, XO=0)
+            if ((op & 3U) != 0) return StepResult::InvalidInstruction;
+            const std::int64_t displacement = static_cast<std::int16_t>(op & 0xFFFCU);
+            const std::uint64_t address = (ra ? state_.gpr[ra] : 0) + static_cast<std::uint64_t>(displacement);
+            std::uint64_t value = 0; if (!Read64(address, value)) return StepResult::MemoryFault;
+            state_.gpr[rt] = value; return StepResult::Executed;
+        }
+        case 62: { // std (DS-form, XO=0)
+            if ((op & 3U) != 0) return StepResult::InvalidInstruction;
+            const std::int64_t displacement = static_cast<std::int16_t>(op & 0xFFFCU);
+            const std::uint64_t address = (ra ? state_.gpr[ra] : 0) + static_cast<std::uint64_t>(displacement);
+            if (!Write64(address, state_.gpr[rt])) return StepResult::MemoryFault;
+            return StepResult::Executed;
         }
         case 18: { // b / bl
             const std::int32_t displacement = static_cast<std::int32_t>(op & 0x03fffffcU);
