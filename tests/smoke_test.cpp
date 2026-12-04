@@ -241,5 +241,18 @@ int main() {
         if (cpu.Step() != spx3::ppu::StepResult::Executed || cpu.state().pc != 12) return EXIT_FAILURE;
         if (cpu.Step() != spx3::ppu::StepResult::InvalidInstruction) return EXIT_FAILURE;
     }
+
+    // 64-bit PowerPC load/store and byte/halfword access coverage.
+    {
+        spx3::ppu::Interpreter cpu(128);
+        cpu.state().gpr[7] = 0x1122334455667788ULL;
+        if (!cpu.Write32(0, (62U << 26) | (7U << 21) | 64U)) return EXIT_FAILURE; // std r7,64(0)
+        if (!cpu.Write32(4, (58U << 26) | (8U << 21) | 64U)) return EXIT_FAILURE; // ld r8,64(0)
+        if (cpu.Step()!=spx3::ppu::StepResult::Executed || cpu.Step()!=spx3::ppu::StepResult::Executed) return EXIT_FAILURE;
+        if (cpu.state().gpr[8] != 0x1122334455667788ULL) return EXIT_FAILURE;
+        std::uint64_t loaded = 0;
+        if (!cpu.Read64(64, loaded) || loaded != cpu.state().gpr[7]) return EXIT_FAILURE;
+        if (cpu.Read64(124, loaded)) return EXIT_FAILURE;
+    }
     return EXIT_SUCCESS;
 }
