@@ -245,7 +245,7 @@ public:
                 return StepResult::Executed;
             }
             if (xo == 467U) { // mtspr
-                const unsigned spr = ((op >> 16) & 31U) << 5 | ((op >> 11) & 31U);
+                const unsigned spr = ((op >> 16) & 31U) | (((op >> 11) & 31U) << 5);
                 if (!WriteSpecialRegister(spr, state_.gpr[rt])) return StepResult::InvalidInstruction;
                 return StepResult::Executed;
             }
