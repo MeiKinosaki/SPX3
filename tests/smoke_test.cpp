@@ -2,6 +2,7 @@
 #include "ps3_iso.h"
 #include "ps3_iso_metadata.h"
 #include "memory_budget.h"
+#include "ps3_address_space.h"
 #include "ppu_interpreter.h"
 #include <algorithm>
 #include <cstdlib>
@@ -281,6 +282,22 @@ int main() {
         if (!cpu.Write32(0x300, (19U << 26) | (50U << 1))) return EXIT_FAILURE;
         cpu.state().pc = 0x300;
         if (cpu.Step() != spx3::ppu::StepResult::Executed || cpu.state().pc != 0x20) return EXIT_FAILURE;
+    }
+
+    // Sparse PS3 address-space tests.
+    {
+        spx3::memory::AddressSpace guest;
+        std::uint32_t word=0xFFFFFFFFU;
+        if(!guest.Read32(0x1000,word)||word!=0)return EXIT_FAILURE;
+        if(!guest.Write32(0x1000,0x12345678U)||!guest.Read32(0x1000,word)||word!=0x12345678U)return EXIT_FAILURE;
+        const std::uint8_t payload[4]={0xAA,0xBB,0xCC,0xDD};std::uint8_t restored[4]={};
+        if(!guest.Write(0x1FFE,payload,4)||!guest.Read(0x1FFE,restored,4))return EXIT_FAILURE;
+        for(unsigned i=0;i<4;++i)if(payload[i]!=restored[i])return EXIT_FAILURE;
+        if(guest.Read32(0x10000000ULL,word))return EXIT_FAILURE;
+        if(guest.CommittedPageCount()!=2||guest.CommittedBytes()!=2*spx3::memory::AddressSpace::kPageSize)return EXIT_FAILURE;
+        const spx3::memory::AddressSpace protectedSpace({{0x1000,0x1000,true,false}});
+        const std::uint8_t byte=1;
+        if(protectedSpace.Write(0x1000,&byte,1)||!protectedSpace.Read(0x1000,&restored[0],1))return EXIT_FAILURE;
     }
     return EXIT_SUCCESS;
 }
