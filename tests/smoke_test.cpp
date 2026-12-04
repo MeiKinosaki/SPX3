@@ -298,6 +298,10 @@ int main() {
         spx3::memory::AddressSpace protectedSpace({{0x1000,0x1000,true,false}});
         const std::uint8_t byte=1;
         if(protectedSpace.Write(0x1000,&byte,1)||!protectedSpace.Read(0x1000,&restored[0],1)){std::fprintf(stderr,"AS7 permissions\\n");return EXIT_FAILURE;}
+        spx3::memory::AddressSpace capped({{0x1000,0x10000,true,true}},4096);
+        if(!capped.Write(0x1000,&byte,1))return EXIT_FAILURE;
+        if(capped.Write(0x2000,&byte,1))return EXIT_FAILURE;
+        if(capped.CommittedBytes()!=4096||capped.MaximumCommittedBytes()!=4096)return EXIT_FAILURE;
     }
     return EXIT_SUCCESS;
 }
