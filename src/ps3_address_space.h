@@ -15,7 +15,7 @@ public:
   {0x00000000ULL,256ULL*1024ULL*1024ULL,true,true},
   {0xC0000000ULL,256ULL*1024ULL*1024ULL,true,true},
   {0xE0000000ULL,256ULL*1024ULL,true,true}
- }):regions_(std::move(regions)){}
+ },std::size_t maxCommittedBytes=512U*1024U*1024U):regions_(std::move(regions)),maxPages_(maxCommittedBytes/kPageSize){}
  bool IsMapped(std::uint64_t address,std::size_t length,Access access) const noexcept {
   if(!length)return true;
   if(address>UINT64_MAX-(length-1))return false;
@@ -35,8 +35,20 @@ public:
  bool Write(std::uint64_t address,const void* source,std::size_t length) noexcept {
   if(!source&&length)return false;
   if(!IsMapped(address,length,Access::Write))return false;
+  if(!length)return true;
+  const std::uint64_t firstPage=address/kPageSize;
+  const std::uint64_t lastPage=(address+length-1)/kPageSize;
+  std::vector<std::uint64_t> missing;
+  try {
+   missing.reserve(static_cast<std::size_t>(lastPage-firstPage+1));
+   for(std::uint64_t page=firstPage;page<=lastPage;++page)
+    if(pages_.find(page)==pages_.end())missing.push_back(page);
+  } catch (...) { return false; }
+  if(missing.size()>maxPages_ || pages_.size()>maxPages_-missing.size())return false;
+  try { for(const auto page:missing)pages_.try_emplace(page); }
+  catch (...) { for(const auto page:missing)pages_.erase(page); return false; }
   const auto*in=static_cast<const std::uint8_t*>(source);
-  for(std::size_t i=0;i<length;++i){const auto a=address+i;pages_[a/kPageSize][static_cast<std::size_t>(a%kPageSize)]=in[i];}
+  for(std::size_t i=0;i<length;++i){const auto a=address+i;pages_.find(a/kPageSize)->second[static_cast<std::size_t>(a%kPageSize)]=in[i];}
   return true;
  }
  bool Read32(std::uint64_t a,std::uint32_t&v)const noexcept{
@@ -49,9 +61,11 @@ public:
  }
  std::size_t CommittedPageCount()const noexcept{return pages_.size();}
  std::size_t CommittedBytes()const noexcept{return pages_.size()*kPageSize;}
+ std::size_t MaximumCommittedBytes()const noexcept{return maxPages_*kPageSize;}
  const std::vector<Region>& Regions()const noexcept{return regions_;}
 private:
  std::vector<Region> regions_;
  std::unordered_map<std::uint64_t,std::array<std::uint8_t,kPageSize>> pages_;
+ std::size_t maxPages_;
 };
 }
