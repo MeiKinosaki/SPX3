@@ -193,15 +193,6 @@ public:
             state_.gpr[ra] = address;
             return StepResult::Executed;
         }
-        case 35: { // lbzu
-            if (ra == 0 || ra == rt) return StepResult::InvalidInstruction;
-            const std::uint64_t address = state_.gpr[ra] + static_cast<std::uint64_t>(simm);
-            if (address >= memory_.size()) { state_.dar = address; return RaiseException(0x300, 0x40000000U); }
-            const std::uint8_t value = memory_[static_cast<std::size_t>(address)];
-            state_.gpr[rt] = value;
-            state_.gpr[ra] = address;
-            return StepResult::Executed;
-        }
         case 40: { // lhz
             const std::uint64_t address = (ra ? state_.gpr[ra] : 0) + static_cast<std::uint64_t>(simm);
             if (address > memory_.size() || memory_.size() - static_cast<std::size_t>(address) < 2 || (address & 1U)) { state_.dar = address; return RaiseException(0x300, 0x40000000U); }
@@ -236,14 +227,6 @@ public:
             const std::uint64_t address = (ra ? state_.gpr[ra] : 0) + static_cast<std::uint64_t>(simm);
             if (address >= memory_.size()) return StepResult::MemoryFault;
             memory_[static_cast<std::size_t>(address)] = static_cast<std::uint8_t>(state_.gpr[rt]); return StepResult::Executed;
-        }
-        case 39: { // stbu
-            if (ra == 0 || ra == rt) return StepResult::InvalidInstruction;
-            const std::uint64_t address = state_.gpr[ra] + static_cast<std::uint64_t>(simm);
-            if (address >= memory_.size()) { state_.dar = address; return RaiseException(0x300, 0x42000000U); }
-            memory_[static_cast<std::size_t>(address)] = static_cast<std::uint8_t>(state_.gpr[rt]);
-            state_.gpr[ra] = address;
-            return StepResult::Executed;
         }
         case 39: { // stbu
             if (ra == 0 || ra == rt) return StepResult::InvalidInstruction;
