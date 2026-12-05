@@ -31,6 +31,7 @@
 #include "ps3_iso.h"
 #include "ps3_iso_metadata.h"
 #include "memory_budget.h"
+#include "performance_settings.h"
 
 #pragma comment(lib, "comctl32.lib")
 #pragma comment(lib, "comdlg32.lib")
@@ -53,7 +54,11 @@ enum Command : UINT {
     CMD_IO_SETTINGS, CMD_SYSTEM_SETTINGS, CMD_GRAPHICS_SETTINGS, CMD_INPUT_SETTINGS,
     CMD_GUI_SETTINGS, CMD_SHORTCUTS, CMD_USERS = 2070, CMD_SAVES, CMD_TROPHIES,
     CMD_SAVESTATES, CMD_PATCHES, CMD_CHEATS, CMD_LOG_VIEWER = 2090,
-    CMD_MEMORY_VIEWER, CMD_REFRESH, CMD_LIST_VIEW, CMD_GRID_VIEW, CMD_TOGGLE_FAVORITE, CMD_FILTER_ALL, CMD_FILTER_FAVORITES, CMD_ABOUT, CMD_GAME_PROPERTIES, CMD_DOWNLOAD_COVER, CMD_MEMORY_ECONOMY = 2110, CMD_MEMORY_BALANCED, CMD_MEMORY_PERFORMANCE
+    CMD_MEMORY_VIEWER, CMD_REFRESH, CMD_LIST_VIEW, CMD_GRID_VIEW, CMD_TOGGLE_FAVORITE, CMD_FILTER_ALL, CMD_FILTER_FAVORITES, CMD_ABOUT, CMD_GAME_PROPERTIES, CMD_DOWNLOAD_COVER, CMD_MEMORY_ECONOMY = 2110, CMD_MEMORY_BALANCED, CMD_MEMORY_PERFORMANCE,
+    CMD_FPS_30 = 2140, CMD_FPS_60, CMD_FPS_120, CMD_FPS_UNLIMITED,
+    CMD_OVERCLOCK_100, CMD_OVERCLOCK_110, CMD_OVERCLOCK_125, CMD_OVERCLOCK_150,
+    CMD_UNDERCLOCK_90, CMD_UNDERCLOCK_75,
+    CMD_CYCLE_SKIP_0, CMD_CYCLE_SKIP_1, CMD_CYCLE_SKIP_2, CMD_CYCLE_SKIP_3
 };
 
 HWND g_main = nullptr, g_list = nullptr, g_status = nullptr, g_search = nullptr;
@@ -106,6 +111,14 @@ void SetLibraryView(bool grid) {
     SetStatus(grid
         ? L"Visualização em grade com capas locais ativada."
         : L"Visualização em lista ativa.");
+}
+void SavePerformanceSetting(const wchar_t* key, int value, const wchar_t* description) {
+    wchar_t buffer[24]{};
+    swprintf_s(buffer, L"%d", value);
+    WritePrivateProfileStringW(L"Performance", key, buffer, kSettingsFile);
+    std::wstring status = description;
+    status += L" salvo no SPX3.ini. O ajuste ainda não está ligado ao agendador da emulação.";
+    SetStatus(status.c_str());
 }
 void NotReady(const wchar_t* feature) {
     std::wstring message = L"「";
@@ -602,6 +615,31 @@ HMENU MakeMenuBar() {
     AddMenuItem(memory, CMD_MEMORY_BALANCED, L"Equilibrado");
     AddMenuItem(memory, CMD_MEMORY_PERFORMANCE, L"Desempenho");
     AppendMenuW(config, MF_POPUP, reinterpret_cast<UINT_PTR>(memory), L"Perfil de memória");
+
+    HMENU performance = CreatePopupMenu();
+    HMENU fps = CreatePopupMenu();
+    AddMenuItem(fps, CMD_FPS_30, L"30 FPS");
+    AddMenuItem(fps, CMD_FPS_60, L"60 FPS");
+    AddMenuItem(fps, CMD_FPS_120, L"120 FPS");
+    AddMenuItem(fps, CMD_FPS_UNLIMITED, L"Sem limite");
+    AppendMenuW(performance, MF_POPUP, reinterpret_cast<UINT_PTR>(fps), L"Limite de FPS");
+    HMENU overclock = CreatePopupMenu();
+    AddMenuItem(overclock, CMD_OVERCLOCK_100, L"100% (padrão)");
+    AddMenuItem(overclock, CMD_OVERCLOCK_110, L"110%");
+    AddMenuItem(overclock, CMD_OVERCLOCK_125, L"125%");
+    AddMenuItem(overclock, CMD_OVERCLOCK_150, L"150%");
+    AppendMenuW(performance, MF_POPUP, reinterpret_cast<UINT_PTR>(overclock), L"Overclock da emulação");
+    HMENU underclock = CreatePopupMenu();
+    AddMenuItem(underclock, CMD_UNDERCLOCK_90, L"90%");
+    AddMenuItem(underclock, CMD_UNDERCLOCK_75, L"75%");
+    AppendMenuW(performance, MF_POPUP, reinterpret_cast<UINT_PTR>(underclock), L"Underclock da emulação");
+    HMENU cycleSkip = CreatePopupMenu();
+    AddMenuItem(cycleSkip, CMD_CYCLE_SKIP_0, L"Desativado");
+    AddMenuItem(cycleSkip, CMD_CYCLE_SKIP_1, L"Nível 1");
+    AddMenuItem(cycleSkip, CMD_CYCLE_SKIP_2, L"Nível 2");
+    AddMenuItem(cycleSkip, CMD_CYCLE_SKIP_3, L"Nível 3");
+    AppendMenuW(performance, MF_POPUP, reinterpret_cast<UINT_PTR>(cycleSkip), L"Cycle Skip");
+    AppendMenuW(config, MF_POPUP, reinterpret_cast<UINT_PTR>(performance), L"Desempenho");
     AppendMenuW(bar, MF_POPUP, reinterpret_cast<UINT_PTR>(config), L"Configuração");
 
     HMENU manage = CreatePopupMenu();
@@ -684,6 +722,20 @@ void HandleCommand(UINT id) {
     case CMD_MEMORY_ECONOMY: SetMemoryProfile(spx3::memory::MemoryProfile::Economy); break;
     case CMD_MEMORY_BALANCED: SetMemoryProfile(spx3::memory::MemoryProfile::Balanced); break;
     case CMD_MEMORY_PERFORMANCE: SetMemoryProfile(spx3::memory::MemoryProfile::Performance); break;
+    case CMD_FPS_30: SavePerformanceSetting(L"FPSLimit", 30, L"Limite de 30 FPS"); break;
+    case CMD_FPS_60: SavePerformanceSetting(L"FPSLimit", 60, L"Limite de 60 FPS"); break;
+    case CMD_FPS_120: SavePerformanceSetting(L"FPSLimit", 120, L"Limite de 120 FPS"); break;
+    case CMD_FPS_UNLIMITED: SavePerformanceSetting(L"FPSLimit", 0, L"FPS sem limite"); break;
+    case CMD_OVERCLOCK_100: SavePerformanceSetting(L"ClockPercent", 100, L"Clock em 100%"); break;
+    case CMD_OVERCLOCK_110: SavePerformanceSetting(L"ClockPercent", 110, L"Overclock em 110%"); break;
+    case CMD_OVERCLOCK_125: SavePerformanceSetting(L"ClockPercent", 125, L"Overclock em 125%"); break;
+    case CMD_OVERCLOCK_150: SavePerformanceSetting(L"ClockPercent", 150, L"Overclock em 150%"); break;
+    case CMD_UNDERCLOCK_90: SavePerformanceSetting(L"ClockPercent", 90, L"Underclock em 90%"); break;
+    case CMD_UNDERCLOCK_75: SavePerformanceSetting(L"ClockPercent", 75, L"Underclock em 75%"); break;
+    case CMD_CYCLE_SKIP_0: SavePerformanceSetting(L"CycleSkip", 0, L"Cycle Skip desativado"); break;
+    case CMD_CYCLE_SKIP_1: SavePerformanceSetting(L"CycleSkip", 1, L"Cycle Skip nível 1"); break;
+    case CMD_CYCLE_SKIP_2: SavePerformanceSetting(L"CycleSkip", 2, L"Cycle Skip nível 2"); break;
+    case CMD_CYCLE_SKIP_3: SavePerformanceSetting(L"CycleSkip", 3, L"Cycle Skip nível 3"); break;
     case CMD_REFRESH: RefreshLibrary(); break;
     case CMD_GAME_PROPERTIES: ShowSelectedGameProperties(); break;
     case CMD_DOWNLOAD_COVER: DownloadCoverForSelectedGame(); break;
