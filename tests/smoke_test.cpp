@@ -748,5 +748,26 @@ int main() {
             cpu.state().gpr[31] != 0xEEFF0011U) SPX3_TEST_FAIL();
     }
 
+    // Scalar byte/halfword PPU transfers are routed through shared guest memory.
+    {
+        spx3::memory::AddressSpace guest;
+        spx3::ppu::Interpreter cpu(guest);
+        if (!guest.Write32(0x5000, 0x80FF7E01U)) SPX3_TEST_FAIL();
+        const std::uint32_t lbz = (34U << 26U) | (5U << 21U) | 0x5000U;
+        const std::uint32_t lhz = (40U << 26U) | (6U << 21U) | 0x5000U;
+        const std::uint32_t stb = (38U << 26U) | (5U << 21U) | 0x5004U;
+        const std::uint32_t sth = (44U << 26U) | (6U << 21U) | 0x5006U;
+        if (!guest.Write32(0x1100, lbz) || !guest.Write32(0x1104, lhz) ||
+            !guest.Write32(0x1108, stb) || !guest.Write32(0x110C, sth)) SPX3_TEST_FAIL();
+        cpu.state().pc = 0x1100;
+        for (unsigned i = 0; i < 4; ++i)
+            if (cpu.Step() != spx3::ppu::StepResult::Executed) SPX3_TEST_FAIL();
+        std::uint8_t byte = 0;
+        std::uint16_t half = 0;
+        if (cpu.state().gpr[5] != 0x80U || cpu.state().gpr[6] != 0x80FFU ||
+            !guest.Read(0x5004, &byte, 1) || byte != 0x80U ||
+            !guest.Read16(0x5006, half) || half != 0x80FFU) SPX3_TEST_FAIL();
+    }
+
     return EXIT_SUCCESS;
 }
