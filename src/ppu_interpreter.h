@@ -251,6 +251,40 @@ public:
             state_.gpr[ra] = address;
             return StepResult::Executed;
         }
+        case 46: { // lmw: load multiple words, big-endian
+            const std::uint64_t base = (ra ? state_.gpr[ra] : 0) + static_cast<std::uint64_t>(simm);
+            const std::uint64_t count = 32U - rt;
+            if ((base & 3U) || base > memory_.size() ||
+                memory_.size() - static_cast<std::size_t>(base) < count * 4U) {
+                state_.dar = base;
+                return RaiseException(0x300, 0x40000000U);
+            }
+            for (unsigned reg = rt; reg < 32; ++reg) {
+                std::uint32_t value = 0;
+                if (!Read32(base + (reg - rt) * 4U, value)) {
+                    state_.dar = base + (reg - rt) * 4U;
+                    return RaiseException(0x300, 0x40000000U);
+                }
+                state_.gpr[reg] = value;
+            }
+            return StepResult::Executed;
+        }
+        case 47: { // stmw: store multiple words, big-endian
+            const std::uint64_t base = (ra ? state_.gpr[ra] : 0) + static_cast<std::uint64_t>(simm);
+            const std::uint64_t count = 32U - rt;
+            if ((base & 3U) || base > memory_.size() ||
+                memory_.size() - static_cast<std::size_t>(base) < count * 4U) {
+                state_.dar = base;
+                return RaiseException(0x300, 0x42000000U);
+            }
+            for (unsigned reg = rt; reg < 32; ++reg) {
+                if (!Write32(base + (reg - rt) * 4U, static_cast<std::uint32_t>(state_.gpr[reg]))) {
+                    state_.dar = base + (reg - rt) * 4U;
+                    return RaiseException(0x300, 0x42000000U);
+                }
+            }
+            return StepResult::Executed;
+        }
         case 16: { // bc / bcl
             const unsigned bo = (op >> 21) & 31U;
             const unsigned bi = (op >> 16) & 31U;
