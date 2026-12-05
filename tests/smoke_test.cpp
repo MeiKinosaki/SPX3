@@ -638,5 +638,26 @@ int main() {
         if(capped.Write(0x2000,&byte,1))SPX3_TEST_FAIL();
         if(capped.CommittedBytes()!=4096||capped.MaximumCommittedBytes()!=4096)SPX3_TEST_FAIL();
     }
+    // PPU LMW/STMW transfer GPRs in big-endian word order.
+    {
+        spx3::ppu::Interpreter cpu(256);
+        cpu.state().gpr[30] = 0x1122334455667788ULL;
+        cpu.state().gpr[31] = 0xAABBCCDDEEFF0011ULL;
+        const std::uint32_t stmw = (47U << 26U) | (30U << 21U) | 64U;
+        if (!cpu.Write32(0, stmw) || cpu.Step() != spx3::ppu::StepResult::Executed) SPX3_TEST_FAIL();
+        if (cpu.memory()[64] != 0x55 || cpu.memory()[67] != 0x88 ||
+            cpu.memory()[68] != 0xEE || cpu.memory()[71] != 0x11) SPX3_TEST_FAIL();
+        cpu.state().gpr[30] = 0;
+        cpu.state().gpr[31] = 0;
+        cpu.state().pc = 4;
+        const std::uint32_t lmw = (46U << 26U) | (30U << 21U) | 64U;
+        if (!cpu.Write32(4, lmw) || cpu.Step() != spx3::ppu::StepResult::Executed) SPX3_TEST_FAIL();
+        if (cpu.state().gpr[30] != 0x55667788U || cpu.state().gpr[31] != 0xEEFF0011U) SPX3_TEST_FAIL();
+        cpu.state().pc = 8;
+        const std::uint32_t badLmw = (46U << 26U) | (30U << 21U) | 254U;
+        if (!cpu.Write32(8, badLmw) || cpu.Step() != spx3::ppu::StepResult::Exception) SPX3_TEST_FAIL();
+        if (cpu.state().dar != 254U) SPX3_TEST_FAIL();
+    }
+
     return EXIT_SUCCESS;
 }
