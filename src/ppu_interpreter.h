@@ -251,6 +251,24 @@ public:
             state_.gpr[ra] = address;
             return StepResult::Executed;
         }
+        case 38: { // stb
+            const std::uint64_t address = (ra ? state_.gpr[ra] : 0) + static_cast<std::uint64_t>(simm);
+            if (address >= memory_.size()) { state_.dar = address; return RaiseException(0x300, 0x42000000U); }
+            memory_[static_cast<std::size_t>(address)] = static_cast<std::uint8_t>(state_.gpr[rt]);
+            return StepResult::Executed;
+        }
+        case 44: { // sth
+            const std::uint64_t address = (ra ? state_.gpr[ra] : 0) + static_cast<std::uint64_t>(simm);
+            if (address > memory_.size() || memory_.size() - static_cast<std::size_t>(address) < 2 || (address & 1U)) {
+                state_.dar = address;
+                return RaiseException(0x300, 0x42000000U);
+            }
+            const auto p = static_cast<std::size_t>(address);
+            const std::uint16_t value = static_cast<std::uint16_t>(state_.gpr[rt]);
+            memory_[p] = static_cast<std::uint8_t>(value >> 8);
+            memory_[p + 1] = static_cast<std::uint8_t>(value);
+            return StepResult::Executed;
+        }
         case 16: { // bc / bcl
             const unsigned bo = (op >> 21) & 31U;
             const unsigned bi = (op >> 16) & 31U;
