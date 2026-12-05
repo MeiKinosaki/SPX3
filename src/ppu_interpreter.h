@@ -199,6 +199,19 @@ public:
             const auto p = static_cast<std::size_t>(address);
             state_.gpr[rt] = (std::uint16_t(memory_[p]) << 8) | memory_[p+1]; return StepResult::Executed;
         }
+        case 41: { // lhzu
+            if (ra == 0 || ra == rt) return StepResult::InvalidInstruction;
+            const std::uint64_t address = state_.gpr[ra] + static_cast<std::uint64_t>(simm);
+            if (address > memory_.size() || memory_.size() - static_cast<std::size_t>(address) < 2 || (address & 1U)) {
+                state_.dar = address;
+                return RaiseException(0x300, 0x40000000U);
+            }
+            const auto p = static_cast<std::size_t>(address);
+            const std::uint16_t value = (std::uint16_t(memory_[p]) << 8) | memory_[p + 1];
+            state_.gpr[rt] = value;
+            state_.gpr[ra] = address;
+            return StepResult::Executed;
+        }
         case 36: { // stw
             const std::uint64_t address = (ra ? state_.gpr[ra] : 0) + static_cast<std::uint64_t>(simm);
             if (!Write32(address, static_cast<std::uint32_t>(state_.gpr[rt]))) { state_.dar = address; return RaiseException(0x300, 0x42000000U); }
@@ -240,6 +253,19 @@ public:
             const std::uint64_t address = (ra ? state_.gpr[ra] : 0) + static_cast<std::uint64_t>(simm);
             if (address > memory_.size() || memory_.size() - static_cast<std::size_t>(address) < 2 || (address & 1U)) return StepResult::MemoryFault;
             const auto p = static_cast<std::size_t>(address); memory_[p] = static_cast<std::uint8_t>(state_.gpr[rt] >> 8); memory_[p+1] = static_cast<std::uint8_t>(state_.gpr[rt]); return StepResult::Executed;
+        }
+        case 45: { // sthu
+            if (ra == 0 || ra == rt) return StepResult::InvalidInstruction;
+            const std::uint64_t address = state_.gpr[ra] + static_cast<std::uint64_t>(simm);
+            if (address > memory_.size() || memory_.size() - static_cast<std::size_t>(address) < 2 || (address & 1U)) {
+                state_.dar = address;
+                return RaiseException(0x300, 0x42000000U);
+            }
+            const auto p = static_cast<std::size_t>(address);
+            memory_[p] = static_cast<std::uint8_t>(state_.gpr[rt] >> 8);
+            memory_[p + 1] = static_cast<std::uint8_t>(state_.gpr[rt]);
+            state_.gpr[ra] = address;
+            return StepResult::Executed;
         }
         case 58: { // ld (DS-form, XO=0)
             if ((op & 3U) != 0) return StepResult::InvalidInstruction;
