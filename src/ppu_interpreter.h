@@ -268,6 +268,24 @@ public:
                 if (!WriteSpecialRegister(spr, state_.gpr[rt])) return StepResult::InvalidInstruction;
                 return StepResult::Executed;
             }
+            if (xo == 8U) { // subfc: RB - RA, XER[CA] indicates no borrow
+                const std::uint64_t lhs = state_.gpr[rb], rhs = state_.gpr[ra];
+                const std::uint64_t result = lhs - rhs;
+                constexpr std::uint32_t kXerCarry = 1U << 29;
+                if (lhs >= rhs) state_.xer |= kXerCarry; else state_.xer &= ~kXerCarry;
+                state_.gpr[rt] = result;
+                if (op & 1U) SetCrField(0, result, 0, true);
+                return StepResult::Executed;
+            }
+            if (xo == 10U) { // addc: RA + RB with carry-out
+                const std::uint64_t lhs = state_.gpr[ra], rhs = state_.gpr[rb];
+                const std::uint64_t result = lhs + rhs;
+                constexpr std::uint32_t kXerCarry = 1U << 29;
+                if (result < lhs) state_.xer |= kXerCarry; else state_.xer &= ~kXerCarry;
+                state_.gpr[rt] = result;
+                if (op & 1U) SetCrField(0, result, 0, true);
+                return StepResult::Executed;
+            }
             if (xo == 40U) { state_.gpr[rt] = state_.gpr[rb] - state_.gpr[ra]; return StepResult::Executed; } // subf
             if (xo == 266U) { state_.gpr[rt] = state_.gpr[ra] + state_.gpr[rb]; return StepResult::Executed; } // add
             if (xo == 0U) { SetCrField((op >> 23) & 7U, state_.gpr[ra], state_.gpr[rb], true); return StepResult::Executed; } // cmp
