@@ -792,7 +792,7 @@ int main() {
         if (cpu.state().gpr[4] != 0x7FU || cpu.state().gpr[5] != 0x6001U ||
             cpu.state().gpr[8] != 0x6002U ||
             !guest.Read(0x6001, &byte, 1) || byte != 0xABU ||
-            !guest.Read16(0x6002, half) || half != 0xBEEFU) SPX3_TEST_FAIL();
+            !guest.Read16(0x6004, half) || half != 0xBEEFU) SPX3_TEST_FAIL();
     }
 
     return EXIT_SUCCESS;
