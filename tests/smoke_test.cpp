@@ -325,6 +325,26 @@ int main() {
         if (!cpu.Write32(8, invalidUpdate) || cpu.Step() != spx3::ppu::StepResult::InvalidInstruction) SPX3_TEST_FAIL();
     }
 
+    // PPU LHA/LHAU sign-extend big-endian halfwords to 64-bit GPRs.
+    {
+        spx3::ppu::Interpreter cpu(128);
+        cpu.memory()[50] = 0x80;
+        cpu.memory()[51] = 0x01;
+        cpu.state().gpr[3] = 48;
+        const std::uint32_t lha = (42U << 26) | (4U << 21) | (3U << 16) | 2U;
+        if (!cpu.Write32(0, lha) || cpu.Step() != spx3::ppu::StepResult::Executed) SPX3_TEST_FAIL();
+        if (cpu.state().gpr[4] != 0xFFFFFFFFFFFF8001ULL || cpu.state().gpr[3] != 48) SPX3_TEST_FAIL();
+
+        cpu.state().pc = 4;
+        const std::uint32_t lhau = (43U << 26) | (5U << 21) | (3U << 16) | 2U;
+        if (!cpu.Write32(4, lhau) || cpu.Step() != spx3::ppu::StepResult::Executed) SPX3_TEST_FAIL();
+        if (cpu.state().gpr[5] != 0xFFFFFFFFFFFF8001ULL || cpu.state().gpr[3] != 50) SPX3_TEST_FAIL();
+
+        cpu.state().pc = 8;
+        const std::uint32_t invalidUpdate = (43U << 26) | (3U << 21) | (3U << 16);
+        if (!cpu.Write32(8, invalidUpdate) || cpu.Step() != spx3::ppu::StepResult::InvalidInstruction) SPX3_TEST_FAIL();
+    }
+
     // PPU ADDIC / ADDIC. update XER carry and CR0.
     {
         spx3::ppu::Interpreter cpu(128);
