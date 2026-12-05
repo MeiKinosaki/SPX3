@@ -259,6 +259,29 @@ int main() {
         if (cpu.state().pc!=32) SPX3_TEST_FAIL();
     }
 
+    // PPU update-form word loads/stores update RA only after successful memory access.
+    {
+        spx3::ppu::Interpreter cpu(256);
+        cpu.state().gpr[3] = 64;
+        cpu.state().gpr[4] = 0xA1B2C3D4U;
+        const std::uint32_t stwu = (37U << 26) | (4U << 21) | (3U << 16) | 8U;
+        if (!cpu.Write32(0, stwu) || cpu.Step() != spx3::ppu::StepResult::Executed) SPX3_TEST_FAIL();
+        if (cpu.state().gpr[3] != 72) SPX3_TEST_FAIL();
+        std::uint32_t stored = 0;
+        if (!cpu.Read32(72, stored) || stored != 0xA1B2C3D4U) SPX3_TEST_FAIL();
+
+        cpu.state().pc = 4;
+        cpu.state().gpr[3] = 72;
+        const std::uint32_t lwzu = (33U << 26) | (5U << 21) | (3U << 16) | 0U;
+        if (!cpu.Write32(4, lwzu) || cpu.Step() != spx3::ppu::StepResult::Executed) SPX3_TEST_FAIL();
+        if (cpu.state().gpr[5] != 0xA1B2C3D4U || cpu.state().gpr[3] != 72) SPX3_TEST_FAIL();
+
+        cpu.state().pc = 8;
+        cpu.state().gpr[3] = 64;
+        const std::uint32_t invalidUpdate = (33U << 26) | (3U << 21) | (3U << 16);
+        if (!cpu.Write32(8, invalidUpdate) || cpu.Step() != spx3::ppu::StepResult::InvalidInstruction) SPX3_TEST_FAIL();
+    }
+
     // PPU ADDIC / ADDIC. update XER carry and CR0.
     {
         spx3::ppu::Interpreter cpu(128);
