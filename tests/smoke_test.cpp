@@ -669,5 +669,24 @@ int main() {
         if (cpu.state().dar != 254U) SPX3_TEST_FAIL();
     }
 
+    // PPU fetch/load/store uses the shared sparse PS3 address space.
+    {
+        spx3::memory::AddressSpace guest;
+        spx3::ppu::Interpreter cpu(guest);
+        const std::uint32_t addiR3 = (14U << 26U) | (3U << 21U) | 0x1234U;
+        const std::uint32_t stwR3 = (36U << 26U) | (3U << 21U) | 0x2000U;
+        const std::uint32_t lwzR4 = (32U << 26U) | (4U << 21U) | 0x2000U;
+        if (!guest.Write32(0x1000, addiR3) || !guest.Write32(0x1004, stwR3) ||
+            !guest.Write32(0x1008, lwzR4)) SPX3_TEST_FAIL();
+        cpu.state().pc = 0x1000;
+        if (cpu.Step() != spx3::ppu::StepResult::Executed || cpu.state().gpr[3] != 0x1234U) SPX3_TEST_FAIL();
+        if (cpu.Step() != spx3::ppu::StepResult::Executed) SPX3_TEST_FAIL();
+        std::uint32_t stored = 0;
+        if (!guest.Read32(0x2000, stored) || stored != 0x1234U) SPX3_TEST_FAIL();
+        if (cpu.Step() != spx3::ppu::StepResult::Executed || cpu.state().gpr[4] != 0x1234U) SPX3_TEST_FAIL();
+        cpu.state().pc = 0x10000000ULL;
+        if (cpu.Step() != spx3::ppu::StepResult::Exception || cpu.state().dar != 0x10000000ULL) SPX3_TEST_FAIL();
+    }
+
     return EXIT_SUCCESS;
 }
