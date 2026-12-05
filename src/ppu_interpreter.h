@@ -133,7 +133,16 @@ public:
         const std::int64_t simm = static_cast<std::int16_t>(uimm);
         switch (primary) {
         case 7: state_.gpr[rt] = static_cast<std::uint64_t>(static_cast<std::int64_t>(ra ? state_.gpr[ra] : 0) * simm); return StepResult::Executed; // mulli
-        case 8: state_.gpr[rt] = static_cast<std::uint64_t>(simm) - state_.gpr[ra]; return StepResult::Executed; // subfic
+        case 8: { // subfic: SI - RA, XER[CA] indicates no borrow
+            const std::uint64_t lhs = static_cast<std::uint64_t>(simm);
+            const std::uint64_t rhs = state_.gpr[ra];
+            const std::uint64_t result = lhs - rhs;
+            constexpr std::uint32_t kXerCarry = 1U << 29;
+            if (lhs >= rhs) state_.xer |= kXerCarry;
+            else state_.xer &= ~kXerCarry;
+            state_.gpr[rt] = result;
+            return StepResult::Executed;
+        }
         case 10: SetCrField((op >> 23) & 7U, state_.gpr[ra], uimm, false); return StepResult::Executed; // cmplwi
         case 11: SetCrField((op >> 23) & 7U, state_.gpr[ra], static_cast<std::uint64_t>(simm), true); return StepResult::Executed; // cmpwi
         case 12: // addic: add signed immediate and update XER[CA]
