@@ -44,6 +44,13 @@ ctest --test-dir build -C Release --output-on-failure
 
 GitHub Actions workflow: `.github/workflows/windows-ci.yml`. It builds Windows x64, runs the smoke test, and packages the current executable as a ZIP artifact. A successful workflow run is required before calling the build validated.
 
+## Graphics API version requirements
+- **Vulkan backend target: Vulkan 1.2 minimum.** Vulkan 1.0/1.1 are not acceptable fallbacks.
+- **OpenGL backend target: OpenGL 4.6 minimum.** OpenGL 4.5 and older are not acceptable fallbacks.
+- Direct3D 11 and Direct3D 12 remain separate backend targets.
+- The version constants and minimum-version comparison helper are in `src/graphics_backend.h`. Automated tests cover acceptance/rejection around the exact Vulkan 1.2 and OpenGL 4.6 boundaries.
+- Runtime capability detection, device/context creation, and RSX rendering are still unimplemented; these requirements do not mean the renderers are operational.
+
 ## Parallel development tracks (v0.2b)
 - **Graphics backend preferences:** Windows menu now offers Direct3D 11, Direct3D 12, Vulkan 1.2, and OpenGL 4.6 and persists the choice in SPX3.ini. These are preferences only; no backend is implemented or used for rendering.
 - **RSX renderer:** next work includes a renderer interface, RSX state translation, render-target management, shaders, textures, synchronization, and backend execution. The current RSX FIFO processor only decodes bounded packets and stores method registers.
