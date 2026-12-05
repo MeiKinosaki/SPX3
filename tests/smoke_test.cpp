@@ -769,5 +769,31 @@ int main() {
             !guest.Read16(0x5006, half) || half != 0x80FFU) SPX3_TEST_FAIL();
     }
 
+    // Update-form byte and halfword operations update RA only after success.
+    {
+        spx3::memory::AddressSpace guest;
+        spx3::ppu::Interpreter cpu(guest);
+        if (!guest.Write32(0x6000, 0x0000007FU)) SPX3_TEST_FAIL();
+        const std::uint32_t lbzu = (35U << 26U) | (4U << 21U) | (5U << 16U) | 1U;
+        const std::uint32_t stbu = (39U << 26U) | (6U << 21U) | (5U << 16U) | 1U;
+        const std::uint32_t lhzu = (41U << 26U) | (7U << 21U) | (8U << 16U) | 2U;
+        const std::uint32_t sthu = (45U << 26U) | (9U << 21U) | (8U << 16U) | 2U;
+        if (!guest.Write32(0x1200, lbzu) || !guest.Write32(0x1204, stbu) ||
+            !guest.Write32(0x1208, lhzu) || !guest.Write32(0x120C, sthu)) SPX3_TEST_FAIL();
+        cpu.state().gpr[5] = 0x6000;
+        cpu.state().gpr[6] = 0xAB;
+        cpu.state().gpr[8] = 0x6000;
+        cpu.state().gpr[9] = 0xBEEF;
+        cpu.state().pc = 0x1200;
+        for (unsigned i = 0; i < 4; ++i)
+            if (cpu.Step() != spx3::ppu::StepResult::Executed) SPX3_TEST_FAIL();
+        std::uint8_t byte = 0;
+        std::uint16_t half = 0;
+        if (cpu.state().gpr[4] != 0x7FU || cpu.state().gpr[5] != 0x6001U ||
+            cpu.state().gpr[8] != 0x6002U ||
+            !guest.Read(0x6001, &byte, 1) || byte != 0xABU ||
+            !guest.Read16(0x6002, half) || half != 0xBEEFU) SPX3_TEST_FAIL();
+    }
+
     return EXIT_SUCCESS;
 }
