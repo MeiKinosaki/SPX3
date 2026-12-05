@@ -357,6 +357,21 @@ int main() {
         if (cpu.state().gpr[5] != 3 || (cpu.state().xer & (1U << 29)) == 0) SPX3_TEST_FAIL();
     }
 
+    // PPU NEG computes the two's-complement negation.
+    {
+        spx3::ppu::Interpreter cpu(128);
+        cpu.state().gpr[3] = 7;
+        const std::uint32_t neg = (31U << 26) | (4U << 21) | (3U << 16) | (104U << 1);
+        if (!cpu.Write32(0, neg) || cpu.Step() != spx3::ppu::StepResult::Executed) SPX3_TEST_FAIL();
+        if (cpu.state().gpr[4] != 0xFFFFFFFFFFFFFFF9ULL) SPX3_TEST_FAIL();
+
+        cpu.state().pc = 4;
+        cpu.state().gpr[3] = 0;
+        const std::uint32_t negRecord = neg | 1U;
+        if (!cpu.Write32(4, negRecord) || cpu.Step() != spx3::ppu::StepResult::Executed) SPX3_TEST_FAIL();
+        if (cpu.state().gpr[4] != 0 || ((cpu.state().cr >> 28) & 0xFU) != 0x2U) SPX3_TEST_FAIL();
+    }
+
     // Conditional branch and compare instruction coverage.
     {
         spx3::ppu::Interpreter cpu(128);
