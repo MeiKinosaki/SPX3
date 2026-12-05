@@ -684,6 +684,21 @@ int main() {
         std::uint32_t stored = 0;
         if (!guest.Read32(0x2000, stored) || stored != 0x1234U) SPX3_TEST_FAIL();
         if (cpu.Step() != spx3::ppu::StepResult::Executed || cpu.state().gpr[4] != 0x1234U) SPX3_TEST_FAIL();
+        if (!guest.Write32(0x2004, 0xA1B2C3D4U)) SPX3_TEST_FAIL();
+        const std::uint32_t lbzR5 = (34U << 26U) | (5U << 21U) | 0x2004U;
+        const std::uint32_t lhzR6 = (40U << 26U) | (6U << 21U) | 0x2006U;
+        const std::uint32_t stbR5 = (38U << 26U) | (5U << 21U) | 0x2008U;
+        const std::uint32_t sthR6 = (44U << 26U) | (6U << 21U) | 0x200AU;
+        if (!guest.Write32(0x100C, lbzR5) || !guest.Write32(0x1010, lhzR6) ||
+            !guest.Write32(0x1014, stbR5) || !guest.Write32(0x1018, sthR6)) SPX3_TEST_FAIL();
+        if (cpu.Step() != spx3::ppu::StepResult::Executed || cpu.state().gpr[5] != 0xA1U) SPX3_TEST_FAIL();
+        if (cpu.Step() != spx3::ppu::StepResult::Executed || cpu.state().gpr[6] != 0xC3D4U) SPX3_TEST_FAIL();
+        if (cpu.Step() != spx3::ppu::StepResult::Executed || cpu.Step() != spx3::ppu::StepResult::Executed) SPX3_TEST_FAIL();
+        std::uint8_t storedByte = 0; std::uint16_t storedHalf = 0;
+        if (!guest.Read(0x2008, &storedByte, 1) || storedByte != 0xA1U ||
+            !guest.Read(0x200A, &storedByte, 1) || storedByte != 0xC3U ||
+            !guest.Read(0x200B, &storedByte, 1) || storedByte != 0xD4U) SPX3_TEST_FAIL();
+        (void)storedHalf;
         cpu.state().pc = 0x10000000ULL;
         if (cpu.Step() != spx3::ppu::StepResult::Exception || cpu.state().dar != 0x10000000ULL) SPX3_TEST_FAIL();
     }
