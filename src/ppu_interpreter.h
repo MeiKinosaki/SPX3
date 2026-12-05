@@ -74,6 +74,37 @@ public:
         memory_[p+3] = static_cast<std::uint8_t>(value);
         return true;
     }
+    bool CanReadRange(std::uint64_t address, std::size_t length) const noexcept {
+        if (addressSpace_) return addressSpace_->IsMapped(address, length, memory::Access::Read);
+        return address <= memory_.size() && memory_.size() - static_cast<std::size_t>(address) >= length;
+    }
+    bool CanWriteRange(std::uint64_t address, std::size_t length) const noexcept {
+        if (addressSpace_) return addressSpace_->IsMapped(address, length, memory::Access::Write);
+        return address <= memory_.size() && memory_.size() - static_cast<std::size_t>(address) >= length;
+    }
+    bool Read8(std::uint64_t address, std::uint8_t& value) const noexcept {
+        if (addressSpace_) return addressSpace_->Read(address, &value, 1);
+        if (!CanReadRange(address, 1)) return false;
+        value = memory_[static_cast<std::size_t>(address)]; return true;
+    }
+    bool Read16(std::uint64_t address, std::uint16_t& value) const noexcept {
+        if ((address & 1U) || !CanReadRange(address, 2)) return false;
+        std::uint8_t bytes[2]{};
+        if (addressSpace_) { if (!addressSpace_->Read(address, bytes, 2)) return false; }
+        else { bytes[0] = memory_[static_cast<std::size_t>(address)]; bytes[1] = memory_[static_cast<std::size_t>(address) + 1]; }
+        value = static_cast<std::uint16_t>((std::uint16_t(bytes[0]) << 8) | bytes[1]); return true;
+    }
+    bool Write8(std::uint64_t address, std::uint8_t value) noexcept {
+        if (addressSpace_) return addressSpace_->Write(address, &value, 1);
+        if (!CanWriteRange(address, 1)) return false;
+        memory_[static_cast<std::size_t>(address)] = value; return true;
+    }
+    bool Write16(std::uint64_t address, std::uint16_t value) noexcept {
+        if ((address & 1U) || !CanWriteRange(address, 2)) return false;
+        const std::uint8_t bytes[2] = {static_cast<std::uint8_t>(value >> 8), static_cast<std::uint8_t>(value)};
+        if (addressSpace_) return addressSpace_->Write(address, bytes, 2);
+        memory_[static_cast<std::size_t>(address)] = bytes[0]; memory_[static_cast<std::size_t>(address) + 1] = bytes[1]; return true;
+    }
     static std::uint64_t RotateLeft64(std::uint64_t value, unsigned shift) noexcept {
         shift &= 63U;
         return shift ? ((value << shift) | (value >> (64U - shift))) : value;
@@ -200,33 +231,30 @@ public:
         }
         case 34: { // lbz
             const std::uint64_t address = (ra ? state_.gpr[ra] : 0) + static_cast<std::uint64_t>(simm);
-            if (address >= memory_.size()) { state_.dar = address; return RaiseException(0x300, 0x40000000U); }
-            state_.gpr[rt] = memory_[static_cast<std::size_t>(address)]; return StepResult::Executed;
+            std::uint8_t value = 0;
+            if (!Read8(address, value)) { state_.dar = address; return RaiseException(0x300, 0x40000000U); }
+            state_.gpr[rt] = value; return StepResult::Executed;
         }
         case 35: { // lbzu
             if (ra == 0 || ra == rt) return StepResult::InvalidInstruction;
             const std::uint64_t address = state_.gpr[ra] + static_cast<std::uint64_t>(simm);
-            if (address >= memory_.size()) { state_.dar = address; return RaiseException(0x300, 0x40000000U); }
-            const std::uint8_t value = memory_[static_cast<std::size_t>(address)];
+            std::uint8_t value = 0;
+            if (!Read8(address, value)) { state_.dar = address; return RaiseException(0x300, 0x40000000U); }
             state_.gpr[rt] = value;
             state_.gpr[ra] = address;
             return StepResult::Executed;
         }
         case 40: { // lhz
             const std::uint64_t address = (ra ? state_.gpr[ra] : 0) + static_cast<std::uint64_t>(simm);
-            if (address > memory_.size() || memory_.size() - static_cast<std::size_t>(address) < 2 || (address & 1U)) { state_.dar = address; return RaiseException(0x300, 0x40000000U); }
-            const auto p = static_cast<std::size_t>(address);
-            state_.gpr[rt] = (std::uint16_t(memory_[p]) << 8) | memory_[p+1]; return StepResult::Executed;
+            std::uint16_t value = 0;
+            if (!Read16(address, value)) { state_.dar = address; return RaiseException(0x300, 0x40000000U); }
+            state_.gpr[rt] = value; return StepResult::Executed;
         }
         case 41: { // lhzu
             if (ra == 0 || ra == rt) return StepResult::InvalidInstruction;
             const std::uint64_t address = state_.gpr[ra] + static_cast<std::uint64_t>(simm);
-            if (address > memory_.size() || memory_.size() - static_cast<std::size_t>(address) < 2 || (address & 1U)) {
-                state_.dar = address;
-                return RaiseException(0x300, 0x40000000U);
-            }
-            const auto p = static_cast<std::size_t>(address);
-            const std::uint16_t value = (std::uint16_t(memory_[p]) << 8) | memory_[p + 1];
+            std::uint16_t value = 0;
+            if (!Read16(address, value)) { state_.dar = address; return RaiseException(0x300, 0x40000000U); }
             state_.gpr[rt] = value;
             state_.gpr[ra] = address;
             return StepResult::Executed;
@@ -273,8 +301,7 @@ public:
         case 46: { // lmw: load multiple words, big-endian
             const std::uint64_t base = (ra ? state_.gpr[ra] : 0) + static_cast<std::uint64_t>(simm);
             const std::uint64_t count = 32U - rt;
-            if ((base & 3U) || base > memory_.size() ||
-                memory_.size() - static_cast<std::size_t>(base) < count * 4U) {
+            if ((base & 3U) || !CanReadRange(base, static_cast<std::size_t>(count * 4U))) {
                 state_.dar = base;
                 return RaiseException(0x300, 0x40000000U);
             }
@@ -291,8 +318,7 @@ public:
         case 47: { // stmw: store multiple words, big-endian
             const std::uint64_t base = (ra ? state_.gpr[ra] : 0) + static_cast<std::uint64_t>(simm);
             const std::uint64_t count = 32U - rt;
-            if ((base & 3U) || base > memory_.size() ||
-                memory_.size() - static_cast<std::size_t>(base) < count * 4U) {
+            if ((base & 3U) || !CanWriteRange(base, static_cast<std::size_t>(count * 4U))) {
                 state_.dar = base;
                 return RaiseException(0x300, 0x42000000U);
             }
@@ -315,39 +341,25 @@ public:
         }
         case 38: { // stb
             const std::uint64_t address = (ra ? state_.gpr[ra] : 0) + static_cast<std::uint64_t>(simm);
-            if (address >= memory_.size()) { state_.dar = address; return RaiseException(0x300, 0x42000000U); }
-            memory_[static_cast<std::size_t>(address)] = static_cast<std::uint8_t>(state_.gpr[rt]);
+            if (!Write8(address, static_cast<std::uint8_t>(state_.gpr[rt]))) { state_.dar = address; return RaiseException(0x300, 0x42000000U); }
             return StepResult::Executed;
         }
         case 39: { // stbu
             if (ra == 0 || ra == rt) return StepResult::InvalidInstruction;
             const std::uint64_t address = state_.gpr[ra] + static_cast<std::uint64_t>(simm);
-            if (address >= memory_.size()) { state_.dar = address; return RaiseException(0x300, 0x42000000U); }
-            memory_[static_cast<std::size_t>(address)] = static_cast<std::uint8_t>(state_.gpr[rt]);
+            if (!Write8(address, static_cast<std::uint8_t>(state_.gpr[rt]))) { state_.dar = address; return RaiseException(0x300, 0x42000000U); }
             state_.gpr[ra] = address;
             return StepResult::Executed;
         }
         case 44: { // sth
             const std::uint64_t address = (ra ? state_.gpr[ra] : 0) + static_cast<std::uint64_t>(simm);
-            if (address > memory_.size() || memory_.size() - static_cast<std::size_t>(address) < 2 || (address & 1U)) {
-                state_.dar = address;
-                return RaiseException(0x300, 0x42000000U);
-            }
-            const auto p = static_cast<std::size_t>(address);
-            memory_[p] = static_cast<std::uint8_t>(state_.gpr[rt] >> 8);
-            memory_[p + 1] = static_cast<std::uint8_t>(state_.gpr[rt]);
+            if (!Write16(address, static_cast<std::uint16_t>(state_.gpr[rt]))) { state_.dar = address; return RaiseException(0x300, 0x42000000U); }
             return StepResult::Executed;
         }
         case 45: { // sthu
             if (ra == 0 || ra == rt) return StepResult::InvalidInstruction;
             const std::uint64_t address = state_.gpr[ra] + static_cast<std::uint64_t>(simm);
-            if (address > memory_.size() || memory_.size() - static_cast<std::size_t>(address) < 2 || (address & 1U)) {
-                state_.dar = address;
-                return RaiseException(0x300, 0x42000000U);
-            }
-            const auto p = static_cast<std::size_t>(address);
-            memory_[p] = static_cast<std::uint8_t>(state_.gpr[rt] >> 8);
-            memory_[p + 1] = static_cast<std::uint8_t>(state_.gpr[rt]);
+            if (!Write16(address, static_cast<std::uint16_t>(state_.gpr[rt]))) { state_.dar = address; return RaiseException(0x300, 0x42000000U); }
             state_.gpr[ra] = address;
             return StepResult::Executed;
         }
