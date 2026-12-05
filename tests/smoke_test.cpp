@@ -536,6 +536,7 @@ int main() {
         const std::uint32_t mtdar = (31U << 26) | (10U << 21) | (19U << 16) | (467U << 1);
         const std::uint32_t mtdsisr = (31U << 26) | (11U << 21) | (18U << 16) | (467U << 1);
         if (!cpu.Write32(8, mtdar) || !cpu.Write32(12, mtdsisr)) SPX3_TEST_FAIL();
+        cpu.state().pc = 8;
         if (cpu.Step()!=spx3::ppu::StepResult::Executed || cpu.state().dar!=0x123456789ABCDEF0ULL) SPX3_TEST_FAIL();
         if (cpu.Step()!=spx3::ppu::StepResult::Executed || cpu.state().dsisr!=0xA5A55A5AU) SPX3_TEST_FAIL();
         cpu.state().gpr[3] = 0x000000FFU;
