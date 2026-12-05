@@ -725,5 +725,28 @@ int main() {
             cpu.state().dar != 0x3001ULL) SPX3_TEST_FAIL();
     }
 
+    // LMW/STMW use the same sparse guest address space as scalar accesses.
+    {
+        spx3::memory::AddressSpace guest;
+        spx3::ppu::Interpreter cpu(guest);
+        cpu.state().gpr[30] = 0x1122334455667788ULL;
+        cpu.state().gpr[31] = 0xAABBCCDDEEFF0011ULL;
+        const std::uint32_t stmw = (47U << 26U) | (30U << 21U) | 0x4000U;
+        if (!guest.Write32(0x1000, stmw)) SPX3_TEST_FAIL();
+        cpu.state().pc = 0x1000;
+        if (cpu.Step() != spx3::ppu::StepResult::Executed) SPX3_TEST_FAIL();
+        std::uint32_t word = 0;
+        if (!guest.Read32(0x4000, word) || word != 0x55667788U ||
+            !guest.Read32(0x4004, word) || word != 0xEEFF0011U) SPX3_TEST_FAIL();
+        cpu.state().gpr[30] = 0;
+        cpu.state().gpr[31] = 0;
+        const std::uint32_t lmw = (46U << 26U) | (30U << 21U) | 0x4000U;
+        if (!guest.Write32(0x1004, lmw)) SPX3_TEST_FAIL();
+        cpu.state().pc = 0x1004;
+        if (cpu.Step() != spx3::ppu::StepResult::Executed ||
+            cpu.state().gpr[30] != 0x55667788U ||
+            cpu.state().gpr[31] != 0xEEFF0011U) SPX3_TEST_FAIL();
+    }
+
     return EXIT_SUCCESS;
 }
