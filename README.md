@@ -1,8 +1,9 @@
 # SPX3
 
-**Development milestone: v0.4b — 21% overall progress**
+**Development milestone: v0.5b — 22% overall progress**
 
-## v0.4b milestone — 21%
+## v0.5b milestone — 22%
+- Added initial SPU architectural state in `src/spu_state.h`: 128 128-bit registers, aligned PC, and bounded 256 KiB local store with big-endian 32-bit access. This is state/memory scaffolding only; no SPU instruction decoder, channels, execution engine, or scheduler integration yet. Initial header-only CI passed; follow-up test commit exposed an MSVC constness compile error, corrected in commit `500712d2`, pending validation.
 - Retains the v0.3b PPU `mtspr` (DAR/DSISR) and `LMW`/`STMW` work.
 - Connected PPU instruction fetches and 32/64-bit guest memory accesses to the shared sparse PS3 `AddressSpace`, while preserving the standalone local-memory constructor for isolated tests.
 - Added integration tests covering PPU instruction fetch, `STW`, `LWZ`, big-endian data, and an unmapped instruction-fetch exception.
