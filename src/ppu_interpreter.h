@@ -170,6 +170,15 @@ public:
             std::uint32_t value = 0; if (!Read32(address, value)) { state_.dar = address; return RaiseException(0x300, 0x40000000U); }
             state_.gpr[rt] = value; return StepResult::Executed;
         }
+        case 33: { // lwzu (update form; RA must not be zero or equal RT)
+            if (ra == 0 || ra == rt) return StepResult::InvalidInstruction;
+            const std::uint64_t address = state_.gpr[ra] + static_cast<std::uint64_t>(simm);
+            std::uint32_t value = 0;
+            if (!Read32(address, value)) { state_.dar = address; return RaiseException(0x300, 0x40000000U); }
+            state_.gpr[rt] = value;
+            state_.gpr[ra] = address;
+            return StepResult::Executed;
+        }
         case 34: { // lbz
             const std::uint64_t address = (ra ? state_.gpr[ra] : 0) + static_cast<std::uint64_t>(simm);
             if (address >= memory_.size()) { state_.dar = address; return RaiseException(0x300, 0x40000000U); }
@@ -184,6 +193,16 @@ public:
         case 36: { // stw
             const std::uint64_t address = (ra ? state_.gpr[ra] : 0) + static_cast<std::uint64_t>(simm);
             if (!Write32(address, static_cast<std::uint32_t>(state_.gpr[rt]))) { state_.dar = address; return RaiseException(0x300, 0x42000000U); }
+            return StepResult::Executed;
+        }
+        case 37: { // stwu (update form; RA must not be zero or equal RT)
+            if (ra == 0 || ra == rt) return StepResult::InvalidInstruction;
+            const std::uint64_t address = state_.gpr[ra] + static_cast<std::uint64_t>(simm);
+            if (!Write32(address, static_cast<std::uint32_t>(state_.gpr[rt]))) {
+                state_.dar = address;
+                return RaiseException(0x300, 0x42000000U);
+            }
+            state_.gpr[ra] = address;
             return StepResult::Executed;
         }
         case 16: { // bc / bcl
