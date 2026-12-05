@@ -5,6 +5,7 @@
 #include "ps3_address_space.h"
 #include "ppu_interpreter.h"
 #include "rsx_command_processor.h"
+#include "performance_settings.h"
 #include <algorithm>
 #include <cstdlib>
 #include <cstdio>
@@ -284,6 +285,25 @@ int main() {
         if (!cpu.Write32(0x300, (19U << 26) | (50U << 1))) SPX3_TEST_FAIL();
         cpu.state().pc = 0x300;
         if (cpu.Step() != spx3::ppu::StepResult::Executed || cpu.state().pc != 0x20) SPX3_TEST_FAIL();
+    }
+
+    // Performance configuration ranges and rejection of unsupported values.
+    {
+        spx3::performance::Settings settings;
+        if (settings.fpsLimit != 0 || settings.clockPercent != 100 ||
+            settings.cycleSkip != 0) SPX3_TEST_FAIL();
+        if (!spx3::performance::SetFpsLimit(settings, 60) ||
+            settings.fpsLimit != 60) SPX3_TEST_FAIL();
+        if (spx3::performance::SetFpsLimit(settings, 59) ||
+            settings.fpsLimit != 60) SPX3_TEST_FAIL();
+        if (!spx3::performance::SetClockPercent(settings, 125) ||
+            settings.clockPercent != 125) SPX3_TEST_FAIL();
+        if (spx3::performance::SetClockPercent(settings, 200) ||
+            settings.clockPercent != 125) SPX3_TEST_FAIL();
+        if (!spx3::performance::SetCycleSkip(settings, 3) ||
+            settings.cycleSkip != 3) SPX3_TEST_FAIL();
+        if (spx3::performance::SetCycleSkip(settings, 4) ||
+            settings.cycleSkip != 3) SPX3_TEST_FAIL();
     }
 
     // RSX FIFO packet decoding and bounded method-register state.
