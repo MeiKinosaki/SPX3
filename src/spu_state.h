@@ -32,7 +32,7 @@ public:
     bool ReadLocalStore(std::uint32_t address, void* output, std::size_t size) const noexcept {
         if (output == nullptr || size == 0 || address > kLocalStoreSize ||
             size > kLocalStoreSize - address) return false;
-        const auto* dst = static_cast<std::uint8_t*>(output);
+        auto* dst = static_cast<std::uint8_t*>(output);
         for (std::size_t i = 0; i < size; ++i) dst[i] = local_store_[address + i];
         return true;
     }
