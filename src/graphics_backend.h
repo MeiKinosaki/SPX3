@@ -4,6 +4,19 @@
 
 namespace spx3::graphics {
 
+struct ApiVersion {
+    std::uint16_t major;
+    std::uint16_t minor;
+};
+
+constexpr ApiVersion kRequiredVulkanVersion{1, 2};
+constexpr ApiVersion kRequiredOpenGLVersion{4, 6};
+
+constexpr bool IsVersionAtLeast(ApiVersion actual, ApiVersion required) noexcept {
+    return actual.major > required.major ||
+        (actual.major == required.major && actual.minor >= required.minor);
+}
+
 enum class Backend : std::uint32_t {
     Direct3D11 = 0,
     Direct3D12 = 1,
@@ -25,7 +38,7 @@ constexpr const wchar_t* BackendName(Backend backend) noexcept {
     return L"Desconhecido";
 }
 
-// Selection and persistence only; no RSX renderer is implemented yet.
+// Runtime detection and RSX rendering are not implemented yet.
 constexpr bool IsBackendImplemented(Backend) noexcept { return false; }
 
 } // namespace spx3::graphics
