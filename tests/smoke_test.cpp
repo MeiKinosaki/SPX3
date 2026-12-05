@@ -274,6 +274,23 @@ int main() {
         if (((cpu.state().cr >> 28) & 0xFU) != 0x4U) SPX3_TEST_FAIL();
     }
 
+    // PPU ADDC and SUBFC carry semantics.
+    {
+        spx3::ppu::Interpreter cpu(128);
+        cpu.state().gpr[3] = 0xFFFFFFFFFFFFFFFFULL;
+        cpu.state().gpr[4] = 1;
+        const std::uint32_t addc = (31U << 26) | (5U << 21) | (3U << 16) | (4U << 11) | (10U << 1);
+        if (!cpu.Write32(0, addc) || cpu.Step() != spx3::ppu::StepResult::Executed) SPX3_TEST_FAIL();
+        if (cpu.state().gpr[5] != 0 || (cpu.state().xer & (1U << 29)) == 0) SPX3_TEST_FAIL();
+
+        cpu.state().pc = 4;
+        cpu.state().gpr[3] = 2;
+        cpu.state().gpr[4] = 7;
+        const std::uint32_t subfc = (31U << 26) | (6U << 21) | (3U << 16) | (4U << 11) | (8U << 1);
+        if (!cpu.Write32(4, subfc) || cpu.Step() != spx3::ppu::StepResult::Executed) SPX3_TEST_FAIL();
+        if (cpu.state().gpr[6] != 5 || (cpu.state().xer & (1U << 29)) == 0) SPX3_TEST_FAIL();
+    }
+
     // Conditional branch and compare instruction coverage.
     {
         spx3::ppu::Interpreter cpu(128);
