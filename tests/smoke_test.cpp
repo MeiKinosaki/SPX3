@@ -345,6 +345,27 @@ int main() {
         if (!cpu.Write32(8, invalidUpdate) || cpu.Step() != spx3::ppu::StepResult::InvalidInstruction) SPX3_TEST_FAIL();
     }
 
+    // PPU STB/STH stores use guest big-endian byte order and fault safely.
+    {
+        spx3::ppu::Interpreter cpu(128);
+        cpu.state().gpr[3] = 32;
+        cpu.state().gpr[4] = 0xA1B2C3D4U;
+        const std::uint32_t stb = (38U << 26) | (4U << 21) | (3U << 16) | 1U;
+        if (!cpu.Write32(0, stb) || cpu.Step() != spx3::ppu::StepResult::Executed) SPX3_TEST_FAIL();
+        if (cpu.memory()[33] != 0xD4) SPX3_TEST_FAIL();
+
+        cpu.state().pc = 4;
+        const std::uint32_t sth = (44U << 26) | (4U << 21) | (3U << 16) | 2U;
+        if (!cpu.Write32(4, sth) || cpu.Step() != spx3::ppu::StepResult::Executed) SPX3_TEST_FAIL();
+        if (cpu.memory()[34] != 0xC3 || cpu.memory()[35] != 0xD4) SPX3_TEST_FAIL();
+
+        cpu.state().pc = 8;
+        cpu.state().gpr[3] = 127;
+        const std::uint32_t badSth = (44U << 26) | (4U << 21) | (3U << 16);
+        if (!cpu.Write32(8, badSth) || cpu.Step() != spx3::ppu::StepResult::Exception) SPX3_TEST_FAIL();
+        if (cpu.state().dar != 127) SPX3_TEST_FAIL();
+    }
+
     // PPU ADDIC / ADDIC. update XER carry and CR0.
     {
         spx3::ppu::Interpreter cpu(128);
