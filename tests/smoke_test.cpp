@@ -6,6 +6,7 @@
 #include "ppu_interpreter.h"
 #include "rsx_command_processor.h"
 #include "performance_settings.h"
+#include "game_format.h"
 #include <algorithm>
 #include <cstdlib>
 #include <cstdio>
@@ -98,6 +99,14 @@ int main() {
     auto invalid_key_table = MakeFixture();
     Put32(invalid_key_table, 8, 0xFFFFFFFFU);
     if (!spx3::ParseParamSfo(invalid_key_table).title.empty()) SPX3_TEST_FAIL();
+    // File extension classification: CHD is recognized, not yet decoded or booted.
+    if (spx3::ClassifyGameFile(L"game.iso") != spx3::GameFileFormat::Iso) SPX3_TEST_FAIL();
+    if (spx3::ClassifyGameFile(L"D:\\PS3\\GAME.CHD") != spx3::GameFileFormat::Chd) SPX3_TEST_FAIL();
+    if (spx3::ClassifyGameFile(L"update.PKG") != spx3::GameFileFormat::Pkg) SPX3_TEST_FAIL();
+    if (spx3::ClassifyGameFile(L"game.chd.tmp") != spx3::GameFileFormat::Unknown) SPX3_TEST_FAIL();
+    if (spx3::ClassifyGameFile(L"folder.iso\\file") != spx3::GameFileFormat::Unknown) SPX3_TEST_FAIL();
+    if (spx3::ClassifyGameFile(L"unknown.bin") != spx3::GameFileFormat::Unknown) SPX3_TEST_FAIL();
+
     // Minimal ISO 9660 descriptor fixture (recognition only).
     std::vector<unsigned char> isoProbe(17 * spx3::kPs3IsoSectorSize, 0);
     const size_t isoDescriptor = 16 * spx3::kPs3IsoSectorSize;
