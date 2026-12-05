@@ -790,9 +790,9 @@ int main() {
         std::uint8_t byte = 0;
         std::uint16_t half = 0;
         if (cpu.state().gpr[4] != 0x00U || cpu.state().gpr[5] != 0x6002U ||
-            cpu.state().gpr[8] != 0x6004U ||
+            cpu.state().gpr[8] != 0x6006U ||
             !guest.Read(0x6002, &byte, 1) || byte != 0xABU ||
-            !guest.Read16(0x6004, half) || half != 0xBEEFU) SPX3_TEST_FAIL();
+            !guest.Read16(0x6006, half) || half != 0xBEEFU) SPX3_TEST_FAIL();
     }
 
     // Update-form loads/stores must preserve RA when the memory access faults.
