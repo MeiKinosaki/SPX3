@@ -4,6 +4,7 @@
 #include "memory_budget.h"
 #include "ps3_address_space.h"
 #include "ppu_interpreter.h"
+#include "rsx_command_processor.h"
 #include <algorithm>
 #include <cstdlib>
 #include <cstdio>
@@ -283,6 +284,35 @@ int main() {
         if (!cpu.Write32(0x300, (19U << 26) | (50U << 1))) SPX3_TEST_FAIL();
         cpu.state().pc = 0x300;
         if (cpu.Step() != spx3::ppu::StepResult::Executed || cpu.state().pc != 0x20) SPX3_TEST_FAIL();
+    }
+
+    // RSX FIFO packet decoding and bounded method-register state.
+    {
+        spx3::rsx::CommandProcessor rsx;
+        // Incrementing packet: method 0x100, two 32-bit values.
+        const std::vector<std::uint32_t> packet = {
+            (2U << 18U) | 0x100U, 0x11223344U, 0x55667788U
+        };
+        if (rsx.Submit(packet) != spx3::rsx::CommandProcessor::Result::Complete) SPX3_TEST_FAIL();
+        if (rsx.ReadMethod(0x100U) != 0x11223344U ||
+            rsx.ReadMethod(0x104U) != 0x55667788U ||
+            rsx.MethodWriteCount() != 2U) SPX3_TEST_FAIL();
+
+        // Non-incrementing packet repeatedly writes the same method.
+        const std::vector<std::uint32_t> repeated = {
+            0x40000000U | (2U << 18U) | 0x200U, 0xAAU, 0xBBU
+        };
+        if (rsx.Submit(repeated) != spx3::rsx::CommandProcessor::Result::Complete ||
+            rsx.ReadMethod(0x200U) != 0xBBU) SPX3_TEST_FAIL();
+
+        if (rsx.Submit({(2U << 18U) | 0x300U, 0x1U}) !=
+            spx3::rsx::CommandProcessor::Result::TruncatedPacket) SPX3_TEST_FAIL();
+        if (rsx.Submit({(1U << 18U) | 0x2001U, 0x1U}) !=
+            spx3::rsx::CommandProcessor::Result::RegisterOverflow) SPX3_TEST_FAIL();
+        if (rsx.Submit({0U, 0x1U}) !=
+            spx3::rsx::CommandProcessor::Result::InvalidMethod) SPX3_TEST_FAIL();
+        rsx.Reset();
+        if (rsx.ReadMethod(0x100U) != 0 || rsx.MethodWriteCount() != 0) SPX3_TEST_FAIL();
     }
 
     // Sparse PS3 address-space tests.
