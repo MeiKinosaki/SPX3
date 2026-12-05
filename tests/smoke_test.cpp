@@ -282,6 +282,28 @@ int main() {
         if (!cpu.Write32(8, invalidUpdate) || cpu.Step() != spx3::ppu::StepResult::InvalidInstruction) SPX3_TEST_FAIL();
     }
 
+    // PPU byte update forms load/store one byte and update RA after success.
+    {
+        spx3::ppu::Interpreter cpu(128);
+        cpu.state().gpr[3] = 20;
+        cpu.state().gpr[4] = 0xAB;
+        const std::uint32_t stbu = (39U << 26) | (4U << 21) | (3U << 16) | 2U;
+        if (!cpu.Write32(0, stbu) || cpu.Step() != spx3::ppu::StepResult::Executed) SPX3_TEST_FAIL();
+        if (cpu.state().gpr[3] != 22) SPX3_TEST_FAIL();
+        std::uint32_t word = 0;
+        if (!cpu.Read32(20, word) || word != 0x0000AB00U) SPX3_TEST_FAIL();
+
+        cpu.state().pc = 4;
+        cpu.state().gpr[3] = 22;
+        const std::uint32_t lbzu = (35U << 26) | (5U << 21) | (3U << 16);
+        if (!cpu.Write32(4, lbzu) || cpu.Step() != spx3::ppu::StepResult::Executed) SPX3_TEST_FAIL();
+        if (cpu.state().gpr[5] != 0xAB || cpu.state().gpr[3] != 22) SPX3_TEST_FAIL();
+
+        cpu.state().pc = 8;
+        const std::uint32_t invalidUpdate = (35U << 26) | (3U << 21) | (3U << 16);
+        if (!cpu.Write32(8, invalidUpdate) || cpu.Step() != spx3::ppu::StepResult::InvalidInstruction) SPX3_TEST_FAIL();
+    }
+
     // PPU ADDIC / ADDIC. update XER carry and CR0.
     {
         spx3::ppu::Interpreter cpu(128);
