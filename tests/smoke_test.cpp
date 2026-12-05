@@ -703,5 +703,27 @@ int main() {
         if (cpu.Step() != spx3::ppu::StepResult::Exception || cpu.state().dar != 0x10000000ULL) SPX3_TEST_FAIL();
     }
 
+    // Shared-memory LHA/LHAU sign extension and update semantics.
+    {
+        spx3::memory::AddressSpace guest;
+        spx3::ppu::Interpreter cpu(guest);
+        if (!guest.Write32(0x3000, 0x00008001U)) SPX3_TEST_FAIL();
+        const std::uint32_t lha = (42U << 26U) | (6U << 21U) | 0x3002U;
+        const std::uint32_t lhau = (43U << 26U) | (7U << 21U) | (8U << 16U) | 2U;
+        if (!guest.Write32(0x1000, lha) || !guest.Write32(0x1004, lhau)) SPX3_TEST_FAIL();
+        cpu.state().pc = 0x1000;
+        cpu.state().gpr[8] = 0x3000;
+        if (cpu.Step() != spx3::ppu::StepResult::Executed ||
+            cpu.state().gpr[6] != 0xFFFFFFFFFFFF8001ULL) SPX3_TEST_FAIL();
+        if (cpu.Step() != spx3::ppu::StepResult::Executed ||
+            cpu.state().gpr[7] != 0xFFFFFFFFFFFF8001ULL ||
+            cpu.state().gpr[8] != 0x3002ULL) SPX3_TEST_FAIL();
+        const std::uint32_t badLha = (42U << 26U) | (9U << 21U) | 0x3001U;
+        if (!guest.Write32(0x1008, badLha)) SPX3_TEST_FAIL();
+        cpu.state().pc = 0x1008;
+        if (cpu.Step() != spx3::ppu::StepResult::Exception ||
+            cpu.state().dar != 0x3001ULL) SPX3_TEST_FAIL();
+    }
+
     return EXIT_SUCCESS;
 }
