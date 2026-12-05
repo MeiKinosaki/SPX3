@@ -795,5 +795,26 @@ int main() {
             !guest.Read16(0x6004, half) || half != 0xBEEFU) SPX3_TEST_FAIL();
     }
 
+    // Update-form loads/stores must preserve RA when the memory access faults.
+    {
+        spx3::memory::AddressSpace guest;
+        spx3::ppu::Interpreter cpu(guest);
+        const std::uint32_t lbzuFault = (35U << 26U) | (4U << 21U) | (5U << 16U) | 1U;
+        const std::uint32_t sthuFault = (45U << 26U) | (9U << 21U) | (8U << 16U) | 1U;
+        if (!guest.Write32(0x1300, lbzuFault) || !guest.Write32(0x1304, sthuFault))
+            SPX3_TEST_FAIL();
+        cpu.state().gpr[5] = 0x7000;
+        cpu.state().gpr[8] = 0x7000;
+        cpu.state().gpr[9] = 0x1234;
+        cpu.state().pc = 0x1300;
+        if (cpu.Step() != spx3::ppu::StepResult::Exception ||
+            cpu.state().gpr[5] != 0x7000 || cpu.state().dar != 0x7001)
+            SPX3_TEST_FAIL();
+        cpu.state().pc = 0x1304;
+        if (cpu.Step() != spx3::ppu::StepResult::Exception ||
+            cpu.state().gpr[8] != 0x7000 || cpu.state().dar != 0x7001)
+            SPX3_TEST_FAIL();
+    }
+
     return EXIT_SUCCESS;
 }
