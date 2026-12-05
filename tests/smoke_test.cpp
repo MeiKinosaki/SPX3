@@ -259,6 +259,21 @@ int main() {
         if (cpu.state().pc!=32) SPX3_TEST_FAIL();
     }
 
+    // PPU ADDIC / ADDIC. update XER carry and CR0.
+    {
+        spx3::ppu::Interpreter cpu(128);
+        cpu.state().gpr[3] = 0xFFFFFFFFFFFFFFFFULL;
+        const std::uint32_t addic = (12U << 26) | (4U << 21) | (3U << 16) | 1U;
+        if (!cpu.Write32(0, addic) || cpu.Step() != spx3::ppu::StepResult::Executed) SPX3_TEST_FAIL();
+        if (cpu.state().gpr[4] != 0 || (cpu.state().xer & (1U << 29)) == 0) SPX3_TEST_FAIL();
+
+        cpu.state().gpr[3] = 5;
+        const std::uint32_t addicDot = (13U << 26) | (5U << 21) | (3U << 16) | 0xFFFEU;
+        if (!cpu.Write32(4, addicDot) || cpu.Step() != spx3::ppu::StepResult::Executed) SPX3_TEST_FAIL();
+        if (cpu.state().gpr[5] != 3 || (cpu.state().xer & (1U << 29)) != 0) SPX3_TEST_FAIL();
+        if (((cpu.state().cr >> 28) & 0xFU) != 0x4U) SPX3_TEST_FAIL();
+    }
+
     // Conditional branch and compare instruction coverage.
     {
         spx3::ppu::Interpreter cpu(128);
