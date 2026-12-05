@@ -341,6 +341,12 @@ public:
                 if (op & 1U) SetCrField(0, result, 0, true);
                 return StepResult::Executed;
             }
+            if (xo == 104U) { // neg: two's-complement negate
+                const std::uint64_t result = 0ULL - state_.gpr[ra];
+                state_.gpr[rt] = result;
+                if (op & 1U) SetCrField(0, result, 0, true);
+                return StepResult::Executed;
+            }
             if (xo == 40U) { state_.gpr[rt] = state_.gpr[rb] - state_.gpr[ra]; return StepResult::Executed; } // subf
             if (xo == 266U) { state_.gpr[rt] = state_.gpr[ra] + state_.gpr[rb]; return StepResult::Executed; } // add
             if (xo == 0U) { SetCrField((op >> 23) & 7U, state_.gpr[ra], state_.gpr[rb], true); return StepResult::Executed; } // cmp
