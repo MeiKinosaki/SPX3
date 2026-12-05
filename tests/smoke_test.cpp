@@ -307,7 +307,7 @@ int main() {
 
         if (rsx.Submit({(2U << 18U) | 0x300U, 0x1U}) !=
             spx3::rsx::CommandProcessor::Result::TruncatedPacket) SPX3_TEST_FAIL();
-        if (rsx.Submit({(1U << 18U) | 0x2001U, 0x1U}) !=
+        if (rsx.Submit({(2U << 18U) | 0x1ffcU, 0x1U, 0x2U}) !=
             spx3::rsx::CommandProcessor::Result::RegisterOverflow) SPX3_TEST_FAIL();
         if (rsx.Submit({0U, 0x1U}) !=
             spx3::rsx::CommandProcessor::Result::InvalidMethod) SPX3_TEST_FAIL();
