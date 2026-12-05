@@ -45,6 +45,14 @@ public:
         return true;
     }
 
+    bool ReadLocalStore128(std::uint32_t address, Register128& value) const noexcept {
+        return ReadLocalStore(address, value.bytes.data(), value.bytes.size());
+    }
+
+    bool WriteLocalStore128(std::uint32_t address, const Register128& value) noexcept {
+        return WriteLocalStore(address, value.bytes.data(), value.bytes.size());
+    }
+
     bool ReadLocalStore32(std::uint32_t address, std::uint32_t& value) const noexcept {
         if ((address & 3U) != 0U) return false;
         std::uint8_t bytes[4]{};
