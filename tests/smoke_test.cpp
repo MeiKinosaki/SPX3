@@ -4,6 +4,7 @@
 #include "memory_budget.h"
 #include "ps3_address_space.h"
 #include "ppu_interpreter.h"
+#include "spu_state.h"
 #include "rsx_command_processor.h"
 #include "performance_settings.h"
 #include "game_format.h"
@@ -814,6 +815,32 @@ int main() {
         if (cpu.Step() != spx3::ppu::StepResult::Exception ||
             cpu.state().gpr[8] != 0x50000000 || cpu.state().dar != 0x50000001)
             SPX3_TEST_FAIL();
+    }
+
+    // SPU architectural state and bounded 256 KiB local store.
+    {
+        spx3::spu::State spu;
+        if (spu.pc() != 0U || !spu.WriteLocalStore32(0x100, 0x12345678U))
+            SPX3_TEST_FAIL();
+        std::uint32_t word = 0;
+        std::uint8_t raw[4]{};
+        if (!spu.ReadLocalStore32(0x100, word) || word != 0x12345678U ||
+            !spu.ReadLocalStore(0x100, raw, sizeof(raw)) ||
+            raw[0] != 0x12U || raw[1] != 0x34U || raw[2] != 0x56U || raw[3] != 0x78U)
+            SPX3_TEST_FAIL();
+        if (spu.WriteLocalStore32(1, 0xFFFFFFFFU) ||
+            spu.ReadLocalStore32(1, word) ||
+            spu.WriteLocalStore(static_cast<std::uint32_t>(spx3::spu::kLocalStoreSize - 2),
+                                raw, sizeof(raw)))
+            SPX3_TEST_FAIL();
+        spx3::spu::Register128 reg{};
+        reg.bytes[0] = 0xA5U;
+        reg.bytes[15] = 0x5AU;
+        spu.set_reg(7, reg);
+        if (spu.reg(7).bytes[0] != 0xA5U || spu.reg(7).bytes[15] != 0x5AU)
+            SPX3_TEST_FAIL();
+        spu.set_pc(0x1237U);
+        if (spu.pc() != 0x1234U) SPX3_TEST_FAIL();
     }
 
     return EXIT_SUCCESS;
