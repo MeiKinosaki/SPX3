@@ -32,6 +32,7 @@
 #include "ps3_iso_metadata.h"
 #include "memory_budget.h"
 #include "performance_settings.h"
+#include "game_format.h"
 
 #pragma comment(lib, "comctl32.lib")
 #pragma comment(lib, "comdlg32.lib")
@@ -461,11 +462,13 @@ void RefreshLibrary() {
             if (wcscmp(data.cFileName, L".") == 0 || wcscmp(data.cFileName, L"..") == 0) continue;
             const bool directory = (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
             const std::wstring name = data.cFileName;
-            const bool iso = name.size() >= 4 && _wcsicmp(name.c_str() + name.size() - 4, L".iso") == 0;
-            const bool pkg = name.size() >= 4 && _wcsicmp(name.c_str() + name.size() - 4, L".pkg") == 0;
+            const auto format = spx3::ClassifyGameFile(name);
+            const bool iso = format == spx3::GameFileFormat::Iso;
+            const bool chd = format == spx3::GameFileFormat::Chd;
+            const bool pkg = format == spx3::GameFileFormat::Pkg;
             const std::wstring fullPath = g_game_folder + L"\\" + name;
             const bool validFolder = directory && IsPS3GameFolder(fullPath);
-            if (!validFolder && !iso && !pkg) continue;
+            if (!validFolder && !iso && !chd && !pkg) continue;
             const std::wstring itemPath = g_game_folder + L"\\" + name;
             const bool favorite = IsFavorite(itemPath);
             if (g_library_filter == 1 && !favorite) continue;
@@ -479,7 +482,7 @@ void RefreshLibrary() {
             item.iImage = coverIndex;
             item.pszText = const_cast<LPWSTR>(displayTitle.c_str());
             ListView_InsertItem(g_list, &item);
-            const wchar_t* kind = validFolder ? L"Jogo em pasta" : (iso ? L"Imagem ISO" : L"Pacote PKG");
+            const wchar_t* kind = validFolder ? L"Jogo em pasta" : (iso ? L"Imagem ISO" : (chd ? L"Imagem CHD (experimental)" : L"Pacote PKG"));
             ListView_SetItemText(g_list, row, 1, const_cast<LPWSTR>(kind));
             ListView_SetItemText(g_list, row, 0, const_cast<LPWSTR>(displayTitle.c_str()));
             ListView_SetItemText(g_list, row, 2, const_cast<LPWSTR>(metadata.serial.empty() ? L"Serial indisponível" : metadata.serial.c_str()));
