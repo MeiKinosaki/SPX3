@@ -33,6 +33,7 @@
 #include "memory_budget.h"
 #include "performance_settings.h"
 #include "game_format.h"
+#include "graphics_backend.h"
 
 #pragma comment(lib, "comctl32.lib")
 #pragma comment(lib, "comdlg32.lib")
@@ -59,7 +60,8 @@ enum Command : UINT {
     CMD_FPS_30 = 2140, CMD_FPS_60, CMD_FPS_120, CMD_FPS_UNLIMITED,
     CMD_OVERCLOCK_100, CMD_OVERCLOCK_110, CMD_OVERCLOCK_125, CMD_OVERCLOCK_150,
     CMD_UNDERCLOCK_90, CMD_UNDERCLOCK_75,
-    CMD_CYCLE_SKIP_0, CMD_CYCLE_SKIP_1, CMD_CYCLE_SKIP_2, CMD_CYCLE_SKIP_3
+    CMD_CYCLE_SKIP_0, CMD_CYCLE_SKIP_1, CMD_CYCLE_SKIP_2, CMD_CYCLE_SKIP_3,
+    CMD_RENDER_D3D11 = 2170, CMD_RENDER_D3D12, CMD_RENDER_VULKAN12, CMD_RENDER_OPENGL46
 };
 
 HWND g_main = nullptr, g_list = nullptr, g_status = nullptr, g_search = nullptr;
@@ -72,6 +74,7 @@ IWICImagingFactory* g_wic_factory = nullptr;
 bool g_com_initialized = false;
 bool g_memory_pressure_active = false;
 spx3::memory::MemoryProfile g_memory_profile = spx3::memory::MemoryProfile::Economy;
+spx3::graphics::Backend g_graphics_backend = spx3::graphics::Backend::Direct3D11;
 HIMAGELIST g_cover_images = nullptr;
 std::thread g_cover_download_thread;
 std::atomic<bool> g_cover_download_busy{ false };
@@ -579,6 +582,9 @@ void LoadSettings() {
     const UINT profile = GetPrivateProfileIntW(L"Memory", L"Profile", 0, kSettingsFile);
     g_memory_profile = profile == 1 ? spx3::memory::MemoryProfile::Balanced :
         (profile == 2 ? spx3::memory::MemoryProfile::Performance : spx3::memory::MemoryProfile::Economy);
+    const UINT backend = GetPrivateProfileIntW(L"Graphics", L"Backend", 0, kSettingsFile);
+    g_graphics_backend = spx3::graphics::IsValidBackend(backend)
+        ? static_cast<spx3::graphics::Backend>(backend) : spx3::graphics::Backend::Direct3D11;
 }
 void AddMenuItem(HMENU menu, UINT id, const wchar_t* label) {
     AppendMenuW(menu, MF_STRING, id, label);
@@ -606,7 +612,12 @@ HMENU MakeMenuBar() {
     HMENU config = CreatePopupMenu();
     AddMenuItem(config, CMD_CPU_SETTINGS, L"CPU / PPU / SPU...");
     AddMenuItem(config, CMD_GPU_SETTINGS, L"GPU / RSX...");
-    AddMenuItem(config, CMD_GRAPHICS_SETTINGS, L"Gráficos...");
+    HMENU graphics = CreatePopupMenu();
+    AddMenuItem(graphics, CMD_RENDER_D3D11, L"Direct3D 11");
+    AddMenuItem(graphics, CMD_RENDER_D3D12, L"Direct3D 12");
+    AddMenuItem(graphics, CMD_RENDER_VULKAN12, L"Vulkan 1.2");
+    AddMenuItem(graphics, CMD_RENDER_OPENGL46, L"OpenGL 4.6");
+    AppendMenuW(config, MF_POPUP, reinterpret_cast<UINT_PTR>(graphics), L"Renderizador gráfico (preferência)");
     AddMenuItem(config, CMD_AUDIO_SETTINGS, L"Áudio...");
     AddMenuItem(config, CMD_IO_SETTINGS, L"I/O e armazenamento...");
     AddMenuItem(config, CMD_SYSTEM_SETTINGS, L"Sistema...");
@@ -707,6 +718,21 @@ void SetMemoryProfile(spx3::memory::MemoryProfile profile) {
             L"Perfil equilibrado ativo: leitura ISO 8 MiB e até 64 capas." :
             L"Perfil desempenho ativo: leitura ISO 16 MiB e até 128 capas."));
 }
+void SetGraphicsBackend(spx3::graphics::Backend backend) {
+    if (!spx3::graphics::IsValidBackend(static_cast<unsigned>(backend))) return;
+    g_graphics_backend = backend;
+    WritePrivateProfileStringW(L"Graphics", L"Backend", std::to_wstring(static_cast<unsigned>(backend)).c_str(), kSettingsFile);
+    HMENU bar = GetMenu(g_main);
+    HMENU config = bar ? GetSubMenu(bar, 2) : nullptr;
+    HMENU graphics = config ? GetSubMenu(config, 2) : nullptr;
+    UINT command = CMD_RENDER_D3D11 + static_cast<UINT>(backend);
+    if (graphics) CheckMenuRadioItem(graphics, CMD_RENDER_D3D11, CMD_RENDER_OPENGL46, command, MF_BYCOMMAND);
+    std::wstring status = L"Preferência salva: ";
+    status += spx3::graphics::BackendName(backend);
+    status += L". Backend ainda não implementado; a seleção não altera a renderização.";
+    SetStatus(status.c_str());
+}
+
 void HandleCommand(UINT id) {
     switch (id) {
     case CMD_BOOT_GAME: case CMD_BOOT_ISO: OpenGameFile(); break;
@@ -725,6 +751,10 @@ void HandleCommand(UINT id) {
     case CMD_MEMORY_ECONOMY: SetMemoryProfile(spx3::memory::MemoryProfile::Economy); break;
     case CMD_MEMORY_BALANCED: SetMemoryProfile(spx3::memory::MemoryProfile::Balanced); break;
     case CMD_MEMORY_PERFORMANCE: SetMemoryProfile(spx3::memory::MemoryProfile::Performance); break;
+    case CMD_RENDER_D3D11: SetGraphicsBackend(spx3::graphics::Backend::Direct3D11); break;
+    case CMD_RENDER_D3D12: SetGraphicsBackend(spx3::graphics::Backend::Direct3D12); break;
+    case CMD_RENDER_VULKAN12: SetGraphicsBackend(spx3::graphics::Backend::Vulkan12); break;
+    case CMD_RENDER_OPENGL46: SetGraphicsBackend(spx3::graphics::Backend::OpenGL46); break;
     case CMD_FPS_30: SavePerformanceSetting(L"FPSLimit", 30, L"Limite de 30 FPS"); break;
     case CMD_FPS_60: SavePerformanceSetting(L"FPSLimit", 60, L"Limite de 60 FPS"); break;
     case CMD_FPS_120: SavePerformanceSetting(L"FPSLimit", 120, L"Limite de 120 FPS"); break;
