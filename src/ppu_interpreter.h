@@ -84,6 +84,8 @@ public:
     bool WriteSpecialRegister(unsigned spr, std::uint64_t value) noexcept {
         switch (spr) {
         case 1: state_.xer = static_cast<std::uint32_t>(value); return true;
+        case 18: state_.dsisr = static_cast<std::uint32_t>(value); return true;
+        case 19: state_.dar = value; return true;
         case 26: state_.srr0 = value; return true;
         case 27: state_.srr1 = value; return true;
         case 8: state_.lr = value; return true;
