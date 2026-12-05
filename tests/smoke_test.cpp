@@ -543,6 +543,7 @@ int main() {
         // rlwinm r4,r3,8,0,31
         const std::uint32_t rlwinm = (21U << 26) | (3U << 21) | (4U << 16) | (8U << 11) | (0U << 6) | (31U << 1);
         if (!cpu.Write32(4, rlwinm)) SPX3_TEST_FAIL();
+        cpu.state().pc = 4;
         if (cpu.Step()!=spx3::ppu::StepResult::Executed || cpu.state().gpr[4]!=0xFF00U) SPX3_TEST_FAIL();
     }
 
