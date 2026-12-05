@@ -270,7 +270,7 @@ int main() {
         cpu.state().gpr[3] = 5;
         const std::uint32_t addicDot = (13U << 26) | (5U << 21) | (3U << 16) | 0xFFFEU;
         if (!cpu.Write32(4, addicDot) || cpu.Step() != spx3::ppu::StepResult::Executed) SPX3_TEST_FAIL();
-        if (cpu.state().gpr[5] != 3 || (cpu.state().xer & (1U << 29)) != 0) SPX3_TEST_FAIL();
+        if (cpu.state().gpr[5] != 3 || (cpu.state().xer & (1U << 29)) == 0) SPX3_TEST_FAIL();
         if (((cpu.state().cr >> 28) & 0xFU) != 0x4U) SPX3_TEST_FAIL();
     }
 
