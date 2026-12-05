@@ -326,6 +326,22 @@ int main() {
         if (cpu.state().gpr[5] != 0xFFFFFFFFFFFFFFFAULL || (cpu.state().xer & (1U << 29)) != 0) SPX3_TEST_FAIL();
     }
 
+    // PPU SUBFZE: zero minus RA minus inverted carry-in.
+    {
+        spx3::ppu::Interpreter cpu(128);
+        cpu.state().gpr[3] = 0;
+        cpu.state().xer = 1U << 29; // CA=1, no borrow-in
+        const std::uint32_t subfze = (31U << 26) | (4U << 21) | (3U << 16) | (200U << 1);
+        if (!cpu.Write32(0, subfze) || cpu.Step() != spx3::ppu::StepResult::Executed) SPX3_TEST_FAIL();
+        if (cpu.state().gpr[4] != 0 || (cpu.state().xer & (1U << 29)) == 0) SPX3_TEST_FAIL();
+
+        cpu.state().pc = 4;
+        cpu.state().gpr[3] = 1;
+        cpu.state().xer = 0; // CA=0, subtract one more
+        if (!cpu.Write32(4, subfze) || cpu.Step() != spx3::ppu::StepResult::Executed) SPX3_TEST_FAIL();
+        if (cpu.state().gpr[4] != 0xFFFFFFFFFFFFFFFEULL || (cpu.state().xer & (1U << 29)) != 0) SPX3_TEST_FAIL();
+    }
+
     // Conditional branch and compare instruction coverage.
     {
         spx3::ppu::Interpreter cpu(128);
