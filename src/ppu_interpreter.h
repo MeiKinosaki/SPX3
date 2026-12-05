@@ -136,7 +136,18 @@ public:
         case 8: state_.gpr[rt] = static_cast<std::uint64_t>(simm) - state_.gpr[ra]; return StepResult::Executed; // subfic
         case 10: SetCrField((op >> 23) & 7U, state_.gpr[ra], uimm, false); return StepResult::Executed; // cmplwi
         case 11: SetCrField((op >> 23) & 7U, state_.gpr[ra], static_cast<std::uint64_t>(simm), true); return StepResult::Executed; // cmpwi
-        case 12: state_.gpr[rt] = (ra ? state_.gpr[ra] : 0) + static_cast<std::uint64_t>(simm); return StepResult::Executed; // addic
+        case 12: // addic: add signed immediate and update XER[CA]
+        case 13: { // addic.: same operation, also updates CR0
+            const std::uint64_t lhs = ra ? state_.gpr[ra] : 0;
+            const std::uint64_t rhs = static_cast<std::uint64_t>(simm);
+            const std::uint64_t result = lhs + rhs;
+            constexpr std::uint32_t kXerCarry = 1U << 29;
+            if (result < lhs) state_.xer |= kXerCarry;
+            else state_.xer &= ~kXerCarry;
+            state_.gpr[rt] = result;
+            if (primary == 13U) SetCrField(0, result, 0, true);
+            return StepResult::Executed;
+        }
         case 14: state_.gpr[rt] = (ra ? state_.gpr[ra] : 0) + static_cast<std::uint64_t>(simm); return StepResult::Executed; // addi
         case 15: state_.gpr[rt] = (ra ? state_.gpr[ra] : 0) + (static_cast<std::uint64_t>(simm) << 16); return StepResult::Executed; // addis
         case 24: state_.gpr[ra] = state_.gpr[rt] | uimm; return StepResult::Executed; // ori
