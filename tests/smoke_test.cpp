@@ -342,6 +342,21 @@ int main() {
         if (cpu.state().gpr[4] != 0xFFFFFFFFFFFFFFFEULL || (cpu.state().xer & (1U << 29)) != 0) SPX3_TEST_FAIL();
     }
 
+    // PPU SUBFIC sets XER[CA] when the subtraction has no borrow.
+    {
+        spx3::ppu::Interpreter cpu(128);
+        cpu.state().gpr[3] = 5;
+        const std::uint32_t subfic = (8U << 26) | (4U << 21) | (3U << 16) | 3U;
+        if (!cpu.Write32(0, subfic) || cpu.Step() != spx3::ppu::StepResult::Executed) SPX3_TEST_FAIL();
+        if (cpu.state().gpr[4] != 0xFFFFFFFFFFFFFFFEULL || (cpu.state().xer & (1U << 29)) != 0) SPX3_TEST_FAIL();
+
+        cpu.state().pc = 4;
+        cpu.state().gpr[3] = 2;
+        const std::uint32_t subficNoBorrow = (8U << 26) | (5U << 21) | (3U << 16) | 5U;
+        if (!cpu.Write32(4, subficNoBorrow) || cpu.Step() != spx3::ppu::StepResult::Executed) SPX3_TEST_FAIL();
+        if (cpu.state().gpr[5] != 3 || (cpu.state().xer & (1U << 29)) == 0) SPX3_TEST_FAIL();
+    }
+
     // Conditional branch and compare instruction coverage.
     {
         spx3::ppu::Interpreter cpu(128);
