@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <vector>
+#include "ps3_address_space.h"
 
 namespace spx3::ppu {
 struct State {
@@ -24,11 +25,13 @@ enum class StepResult { Executed, Halted, InvalidInstruction, MemoryFault, Excep
 class Interpreter {
 public:
     explicit Interpreter(std::size_t memorySize) : memory_(memorySize, 0) {}
+    explicit Interpreter(memory::AddressSpace& addressSpace) noexcept : addressSpace_(&addressSpace) {}
     State& state() noexcept { return state_; }
     const State& state() const noexcept { return state_; }
     std::vector<std::uint8_t>& memory() noexcept { return memory_; }
     const std::vector<std::uint8_t>& memory() const noexcept { return memory_; }
     bool Read32(std::uint64_t address, std::uint32_t& value) const noexcept {
+        if (addressSpace_) return addressSpace_->Read32(address, value);
         if (address > memory_.size() || memory_.size() - static_cast<std::size_t>(address) < 4 || (address & 3U)) return false;
         const auto p = static_cast<std::size_t>(address);
         value = (std::uint32_t(memory_[p]) << 24) | (std::uint32_t(memory_[p+1]) << 16) |
@@ -36,6 +39,13 @@ public:
         return true;
     }
     bool Read64(std::uint64_t address, std::uint64_t& value) const noexcept {
+        if (addressSpace_) {
+            std::array<std::uint8_t, 8> bytes{};
+            if (!addressSpace_->Read(address, bytes.data(), bytes.size()) || (address & 3U)) return false;
+            value = 0;
+            for (const auto byte : bytes) value = (value << 8) | byte;
+            return true;
+        }
         if (address > memory_.size() || memory_.size() - static_cast<std::size_t>(address) < 8 || (address & 3U)) return false;
         const auto p = static_cast<std::size_t>(address);
         value = 0;
@@ -43,12 +53,19 @@ public:
         return true;
     }
     bool Write64(std::uint64_t address, std::uint64_t value) noexcept {
+        if (addressSpace_) {
+            if (address & 3U) return false;
+            std::array<std::uint8_t, 8> bytes{};
+            for (unsigned i = 0; i < bytes.size(); ++i) bytes[i] = static_cast<std::uint8_t>(value >> (56U - i * 8U));
+            return addressSpace_->Write(address, bytes.data(), bytes.size());
+        }
         if (address > memory_.size() || memory_.size() - static_cast<std::size_t>(address) < 8 || (address & 3U)) return false;
         const auto p = static_cast<std::size_t>(address);
         for (unsigned i = 0; i < 8; ++i) memory_[p + i] = static_cast<std::uint8_t>(value >> (56U - i * 8U));
         return true;
     }
     bool Write32(std::uint64_t address, std::uint32_t value) noexcept {
+        if (addressSpace_) return addressSpace_->Write32(address, value);
         if (address > memory_.size() || memory_.size() - static_cast<std::size_t>(address) < 4 || (address & 3U)) return false;
         const auto p = static_cast<std::size_t>(address);
         memory_[p] = static_cast<std::uint8_t>(value >> 24);
@@ -497,5 +514,6 @@ public:
 private:
     State state_{};
     std::vector<std::uint8_t> memory_;
+    memory::AddressSpace* addressSpace_ = nullptr;
 };
 } // namespace spx3::ppu
