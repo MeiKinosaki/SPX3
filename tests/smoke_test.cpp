@@ -291,6 +291,23 @@ int main() {
         if (cpu.state().gpr[6] != 5 || (cpu.state().xer & (1U << 29)) == 0) SPX3_TEST_FAIL();
     }
 
+    // PPU ADDZE and ADDME use the XER carry bit.
+    {
+        spx3::ppu::Interpreter cpu(128);
+        cpu.state().gpr[3] = 0xFFFFFFFFFFFFFFFFULL;
+        cpu.state().xer = 1U << 29;
+        const std::uint32_t addze = (31U << 26) | (4U << 21) | (3U << 16) | (202U << 1);
+        if (!cpu.Write32(0, addze) || cpu.Step() != spx3::ppu::StepResult::Executed) SPX3_TEST_FAIL();
+        if (cpu.state().gpr[4] != 0 || (cpu.state().xer & (1U << 29)) == 0) SPX3_TEST_FAIL();
+
+        cpu.state().pc = 4;
+        cpu.state().gpr[3] = 9;
+        cpu.state().xer = 0;
+        const std::uint32_t addme = (31U << 26) | (5U << 21) | (3U << 16) | (234U << 1);
+        if (!cpu.Write32(4, addme) || cpu.Step() != spx3::ppu::StepResult::Executed) SPX3_TEST_FAIL();
+        if (cpu.state().gpr[5] != 8 || (cpu.state().xer & (1U << 29)) == 0) SPX3_TEST_FAIL();
+    }
+
     // Conditional branch and compare instruction coverage.
     {
         spx3::ppu::Interpreter cpu(128);
