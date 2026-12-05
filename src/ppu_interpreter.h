@@ -162,7 +162,9 @@ public:
         case 24: state_.gpr[ra] = state_.gpr[rt] | uimm; return StepResult::Executed; // ori
         case 25: state_.gpr[ra] = state_.gpr[rt] | (std::uint64_t(uimm) << 16); return StepResult::Executed; // oris
         case 26: state_.gpr[ra] = state_.gpr[rt] ^ uimm; return StepResult::Executed; // xori
+        case 27: state_.gpr[ra] = state_.gpr[rt] ^ (std::uint64_t(uimm) << 16); return StepResult::Executed; // xoris
         case 28: state_.gpr[ra] = state_.gpr[rt] & uimm; state_.cr = (state_.cr & 0x0fffffffU) | ((state_.gpr[ra] == 0 ? 2U : (state_.gpr[ra] >> 63 ? 8U : 4U)) << 28); return StepResult::Executed; // andi.
+        case 29: state_.gpr[ra] = state_.gpr[rt] & (std::uint64_t(uimm) << 16); state_.cr = (state_.cr & 0x0fffffffU) | ((state_.gpr[ra] == 0 ? 2U : (state_.gpr[ra] >> 63 ? 8U : 4U)) << 28); return StepResult::Executed; // andis.
         case 32: { // lwz
             const std::uint64_t address = (ra ? state_.gpr[ra] : 0) + static_cast<std::uint64_t>(simm);
             std::uint32_t value = 0; if (!Read32(address, value)) { state_.dar = address; return RaiseException(0x300, 0x40000000U); }
