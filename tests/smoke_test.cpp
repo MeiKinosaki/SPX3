@@ -7,6 +7,7 @@
 #include "rsx_command_processor.h"
 #include "performance_settings.h"
 #include "game_format.h"
+#include "graphics_backend.h"
 #include <algorithm>
 #include <cstdlib>
 #include <cstdio>
@@ -106,6 +107,15 @@ int main() {
     if (spx3::ClassifyGameFile(L"game.chd.tmp") != spx3::GameFileFormat::Unknown) SPX3_TEST_FAIL();
     if (spx3::ClassifyGameFile(L"folder.iso\\file") != spx3::GameFileFormat::Unknown) SPX3_TEST_FAIL();
     if (spx3::ClassifyGameFile(L"unknown.bin") != spx3::GameFileFormat::Unknown) SPX3_TEST_FAIL();
+
+    // Graphics backend preference validation; these are not working renderers.
+    if (!spx3::graphics::IsValidBackend(0) || !spx3::graphics::IsValidBackend(3)) SPX3_TEST_FAIL();
+    if (spx3::graphics::IsValidBackend(4)) SPX3_TEST_FAIL();
+    if (spx3::graphics::BackendName(spx3::graphics::Backend::Vulkan12)[0] != L'V') SPX3_TEST_FAIL();
+    if (spx3::graphics::IsBackendImplemented(spx3::graphics::Backend::Direct3D11)) SPX3_TEST_FAIL();
+    if (spx3::graphics::IsBackendImplemented(spx3::graphics::Backend::Direct3D12)) SPX3_TEST_FAIL();
+    if (spx3::graphics::IsBackendImplemented(spx3::graphics::Backend::Vulkan12)) SPX3_TEST_FAIL();
+    if (spx3::graphics::IsBackendImplemented(spx3::graphics::Backend::OpenGL46)) SPX3_TEST_FAIL();
 
     // Minimal ISO 9660 descriptor fixture (recognition only).
     std::vector<unsigned char> isoProbe(17 * spx3::kPs3IsoSectorSize, 0);
