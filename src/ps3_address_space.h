@@ -55,6 +55,14 @@ public:
   std::array<std::uint8_t,4>b{};if((a&3U)||!Read(a,b.data(),4))return false;
   v=(std::uint32_t(b[0])<<24)|(std::uint32_t(b[1])<<16)|(std::uint32_t(b[2])<<8)|b[3];return true;
  }
+ bool Read16(std::uint64_t a,std::uint16_t&v)const noexcept{
+  std::array<std::uint8_t,2>b{};if((a&1U)||!Read(a,b.data(),2))return false;
+  v=static_cast<std::uint16_t>((std::uint16_t(b[0])<<8)|b[1]);return true;
+ }
+ bool Write16(std::uint64_t a,std::uint16_t v)noexcept{
+  const std::array<std::uint8_t,2>b{{static_cast<std::uint8_t>(v>>8),static_cast<std::uint8_t>(v)}};
+  return !(a&1U)&&Write(a,b.data(),2);
+ }
  bool Write32(std::uint64_t a,std::uint32_t v)noexcept{
   const std::array<std::uint8_t,4>b{{static_cast<std::uint8_t>(v>>24),static_cast<std::uint8_t>(v>>16),static_cast<std::uint8_t>(v>>8),static_cast<std::uint8_t>(v)}};
   return !(a&3U)&&Write(a,b.data(),4);
