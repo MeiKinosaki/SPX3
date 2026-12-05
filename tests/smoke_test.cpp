@@ -323,8 +323,8 @@ int main() {
         if (cpu.state().srr1 != 0x12345678ULL || cpu.state().msr != 0) SPX3_TEST_FAIL();
         cpu.state().srr0 = 0x40;
         cpu.state().srr1 = 0x87654321ULL;
-        if (!cpu.Write32(0x300, (19U << 26) | (50U << 1))) SPX3_TEST_FAIL();
-        cpu.state().pc = 0x300;
+        if (!cpu.Write32(0x80, (19U << 26) | (50U << 1))) SPX3_TEST_FAIL();
+        cpu.state().pc = 0x80;
         if (cpu.Step() != spx3::ppu::StepResult::Executed ||
             cpu.state().pc != 0x40 || cpu.state().msr != 0x87654321ULL) SPX3_TEST_FAIL();
 
