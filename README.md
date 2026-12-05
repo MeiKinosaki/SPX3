@@ -44,6 +44,14 @@ ctest --test-dir build -C Release --output-on-failure
 
 GitHub Actions workflow: `.github/workflows/windows-ci.yml`. It builds Windows x64, runs the smoke test, and packages the current executable as a ZIP artifact. A successful workflow run is required before calling the build validated.
 
+## Parallel development tracks (v0.2b)
+- **Graphics backend preferences:** Windows menu now offers Direct3D 11, Direct3D 12, Vulkan 1.2, and OpenGL 4.6 and persists the choice in SPX3.ini. These are preferences only; no backend is implemented or used for rendering.
+- **RSX renderer:** next work includes a renderer interface, RSX state translation, render-target management, shaders, textures, synchronization, and backend execution. The current RSX FIFO processor only decodes bounded packets and stores method registers.
+- **CPU / Cell:** continue PPU instruction coverage, exceptions and memory translation, and build the SPU execution path. The current PPU interpreter is partial.
+- **Game execution:** connect disc/package readers to ELF/SELF loading, guest memory, firmware/kernel services, threads, syscalls, and the boot lifecycle. Detection and metadata parsing are not execution.
+- **Menus and diagnostics:** expand actual per-subsystem settings pages, logs, memory diagnostics, and input/audio controls; distinguish visible menu entries from implemented behavior.
+- **CHD:** continue container decoding and PS3 filesystem extraction as a separate active track; current support is extension detection only.
+
 ## Planned subsystems
 - Cell Broadband Engine: initial PPU interpreter (`src/ppu_interpreter.h`) now executes a small tested instruction subset (addi/addis, ori/oris, xori, andi., add, or, lwz, stw, b, bl, and bclr); this is not yet a complete PowerPC/Cell processor and now has a minimal exception-entry/return skeleton for program and data faults; exception state, privileged semantics, MMU translation, floating point, vector/VMX, and cycle-accurate behavior remain incomplete.
 - Cell Broadband Engine: SPU
