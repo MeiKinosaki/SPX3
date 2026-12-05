@@ -1,12 +1,12 @@
 # SPX3
 
-**Development milestone: v0.3b — 20% overall progress**
+**Development milestone: v0.4b — 21% overall progress**
 
-## v0.3b milestone — 20%
-- Retains the v0.2b performance configuration work: FPS cap, emulated clock scaling, and Cycle Skip are configuration/UI policy only, not connected to the PPU/SPU scheduler or RSX frame pacing.
-- Added PPU `mtspr` writes for DAR (SPR 19) and DSISR (SPR 18), with automated coverage.
-- Added `LMW`/`STMW` regression coverage for big-endian word transfers and invalid-memory exception reporting.
-- Windows build and SPX3 Windows CI passed for commit `b6009495`; CMake build and smoke test both succeeded.
+## v0.4b milestone — 21%
+- Retains the v0.3b PPU `mtspr` (DAR/DSISR) and `LMW`/`STMW` work.
+- Connected PPU instruction fetches and 32/64-bit guest memory accesses to the shared sparse PS3 `AddressSpace`, while preserving the standalone local-memory constructor for isolated tests.
+- Added integration tests covering PPU instruction fetch, `STW`, `LWZ`, big-endian data, and an unmapped instruction-fetch exception.
+- Both Windows build and SPX3 Windows CI passed for integration commit `8f46e1af`.
 - This is a development checkpoint only. It does not establish PS3 game boot or compatibility.
 
 
