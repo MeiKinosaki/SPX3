@@ -117,6 +117,14 @@ int main() {
     if (spx3::graphics::IsBackendImplemented(spx3::graphics::Backend::Vulkan12)) SPX3_TEST_FAIL();
     if (spx3::graphics::IsBackendImplemented(spx3::graphics::Backend::OpenGL46)) SPX3_TEST_FAIL();
 
+    // Exact minimum API versions: Vulkan 1.2 and OpenGL 4.6.
+    if (!spx3::graphics::IsVersionAtLeast({1, 2}, spx3::graphics::kRequiredVulkanVersion)) SPX3_TEST_FAIL();
+    if (spx3::graphics::IsVersionAtLeast({1, 1}, spx3::graphics::kRequiredVulkanVersion)) SPX3_TEST_FAIL();
+    if (!spx3::graphics::IsVersionAtLeast({1, 3}, spx3::graphics::kRequiredVulkanVersion)) SPX3_TEST_FAIL();
+    if (!spx3::graphics::IsVersionAtLeast({4, 6}, spx3::graphics::kRequiredOpenGLVersion)) SPX3_TEST_FAIL();
+    if (spx3::graphics::IsVersionAtLeast({4, 5}, spx3::graphics::kRequiredOpenGLVersion)) SPX3_TEST_FAIL();
+    if (!spx3::graphics::IsVersionAtLeast({4, 6}, spx3::graphics::kRequiredOpenGLVersion)) SPX3_TEST_FAIL();
+
     // Minimal ISO 9660 descriptor fixture (recognition only).
     std::vector<unsigned char> isoProbe(17 * spx3::kPs3IsoSectorSize, 0);
     const size_t isoDescriptor = 16 * spx3::kPs3IsoSectorSize;
