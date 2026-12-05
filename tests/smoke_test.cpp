@@ -287,6 +287,27 @@ int main() {
         if (cpu.Step() != spx3::ppu::StepResult::Executed || cpu.state().pc != 0x20) SPX3_TEST_FAIL();
     }
 
+    // PPU RFI restores SRR1 into MSR; MTMSR writes MSR without branching.
+    {
+        spx3::ppu::Interpreter cpu(256);
+        cpu.state().msr = 0x12345678ULL;
+        cpu.state().pc = 0x100;
+        if (cpu.Step() != spx3::ppu::StepResult::Exception) SPX3_TEST_FAIL();
+        if (cpu.state().srr1 != 0x12345678ULL || cpu.state().msr != 0) SPX3_TEST_FAIL();
+        cpu.state().srr0 = 0x40;
+        cpu.state().srr1 = 0x87654321ULL;
+        if (!cpu.Write32(0x300, (19U << 26) | (50U << 1))) SPX3_TEST_FAIL();
+        cpu.state().pc = 0x300;
+        if (cpu.Step() != spx3::ppu::StepResult::Executed ||
+            cpu.state().pc != 0x40 || cpu.state().msr != 0x87654321ULL) SPX3_TEST_FAIL();
+
+        cpu.state().gpr[5] = 0xABCDEF01ULL;
+        const std::uint32_t mtmsr = (31U << 26) | (5U << 21) | (146U << 1);
+        if (!cpu.Write32(0x40, mtmsr)) SPX3_TEST_FAIL();
+        if (cpu.Step() != spx3::ppu::StepResult::Executed ||
+            cpu.state().msr != 0xABCDEF01ULL || cpu.state().pc != 0x44) SPX3_TEST_FAIL();
+    }
+
     // Performance configuration ranges and rejection of unsupported values.
     {
         spx3::performance::Settings settings;
