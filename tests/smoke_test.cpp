@@ -291,8 +291,8 @@ int main() {
         if (result != spx3::ppu::StepResult::Exception) SPX3_TEST_FAIL();
         if (cpu.state().pc != 0x300 || cpu.state().srr0 != 0x1000 || cpu.state().dar != 0x1000) SPX3_TEST_FAIL();
         cpu.state().srr0 = 0x20;
-        if (!cpu.Write32(0x300, (19U << 26) | (50U << 1))) SPX3_TEST_FAIL();
-        cpu.state().pc = 0x300;
+        if (!cpu.Write32(0x80, (19U << 26) | (50U << 1))) SPX3_TEST_FAIL();
+        cpu.state().pc = 0x80;
         if (cpu.Step() != spx3::ppu::StepResult::Executed || cpu.state().pc != 0x20) SPX3_TEST_FAIL();
     }
 
