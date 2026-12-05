@@ -316,7 +316,7 @@ int main() {
         cpu.state().xer = 1U << 29; // CA=1: no incoming borrow
         const std::uint32_t subfe = (31U << 26) | (5U << 21) | (3U << 16) | (4U << 11) | (136U << 1);
         if (!cpu.Write32(0, subfe) || cpu.Step() != spx3::ppu::StepResult::Executed) SPX3_TEST_FAIL();
-        if (cpu.state().gpr[5] != 0xFFFFFFFFFFFFFFFBULL || (cpu.state().xer & (1U << 29)) == 0) SPX3_TEST_FAIL();
+        if (cpu.state().gpr[5] != 0xFFFFFFFFFFFFFFFBULL || (cpu.state().xer & (1U << 29)) != 0) SPX3_TEST_FAIL();
 
         cpu.state().pc = 4;
         cpu.state().gpr[3] = 9;
