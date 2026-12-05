@@ -782,7 +782,7 @@ int main() {
             !guest.Write32(0x1208, lhzu) || !guest.Write32(0x120C, sthu)) SPX3_TEST_FAIL();
         cpu.state().gpr[5] = 0x6000;
         cpu.state().gpr[6] = 0xAB;
-        cpu.state().gpr[8] = 0x6000;
+        cpu.state().gpr[8] = 0x6002;
         cpu.state().gpr[9] = 0xBEEF;
         cpu.state().pc = 0x1200;
         for (unsigned i = 0; i < 4; ++i)
@@ -790,7 +790,7 @@ int main() {
         std::uint8_t byte = 0;
         std::uint16_t half = 0;
         if (cpu.state().gpr[4] != 0x00U || cpu.state().gpr[5] != 0x6002U ||
-            cpu.state().gpr[8] != 0x6002U ||
+            cpu.state().gpr[8] != 0x6004U ||
             !guest.Read(0x6002, &byte, 1) || byte != 0xABU ||
             !guest.Read16(0x6004, half) || half != 0xBEEFU) SPX3_TEST_FAIL();
     }
