@@ -372,6 +372,22 @@ int main() {
         if (cpu.state().gpr[4] != 0 || ((cpu.state().cr >> 28) & 0xFU) != 0x2U) SPX3_TEST_FAIL();
     }
 
+    // PPU XORIS and ANDIS immediate forms.
+    {
+        spx3::ppu::Interpreter cpu(128);
+        cpu.state().gpr[3] = 0x1234000000000000ULL;
+        const std::uint32_t xoris = (27U << 26) | (4U << 21) | (3U << 16) | 0x00FFU;
+        if (!cpu.Write32(0, xoris) || cpu.Step() != spx3::ppu::StepResult::Executed) SPX3_TEST_FAIL();
+        if (cpu.state().gpr[4] != 0x1234000000FF0000ULL) SPX3_TEST_FAIL();
+
+        cpu.state().pc = 4;
+        cpu.state().gpr[3] = 0xFFFF000000000000ULL;
+        const std::uint32_t andis = (29U << 26) | (5U << 21) | (3U << 16) | 0x00FFU;
+        if (!cpu.Write32(4, andis) || cpu.Step() != spx3::ppu::StepResult::Executed) SPX3_TEST_FAIL();
+        if (cpu.state().gpr[5] != 0x0000000000FF0000ULL) SPX3_TEST_FAIL();
+        if (((cpu.state().cr >> 28) & 0xFU) != 0x4U) SPX3_TEST_FAIL();
+    }
+
     // Conditional branch and compare instruction coverage.
     {
         spx3::ppu::Interpreter cpu(128);
