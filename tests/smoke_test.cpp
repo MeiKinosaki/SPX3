@@ -803,16 +803,16 @@ int main() {
         const std::uint32_t sthuFault = (45U << 26U) | (9U << 21U) | (8U << 16U) | 1U;
         if (!guest.Write32(0x1300, lbzuFault) || !guest.Write32(0x1304, sthuFault))
             SPX3_TEST_FAIL();
-        cpu.state().gpr[5] = 0x7000;
-        cpu.state().gpr[8] = 0x7000;
+        cpu.state().gpr[5] = 0x50000000;
+        cpu.state().gpr[8] = 0x50000000;
         cpu.state().gpr[9] = 0x1234;
         cpu.state().pc = 0x1300;
         if (cpu.Step() != spx3::ppu::StepResult::Exception ||
-            cpu.state().gpr[5] != 0x7000 || cpu.state().dar != 0x7001)
+            cpu.state().gpr[5] != 0x50000000 || cpu.state().dar != 0x50000001)
             SPX3_TEST_FAIL();
         cpu.state().pc = 0x1304;
         if (cpu.Step() != spx3::ppu::StepResult::Exception ||
-            cpu.state().gpr[8] != 0x7000 || cpu.state().dar != 0x7001)
+            cpu.state().gpr[8] != 0x50000000 || cpu.state().dar != 0x50000001)
             SPX3_TEST_FAIL();
     }
 
