@@ -259,26 +259,24 @@ public:
             state_.gpr[ra] = address;
             return StepResult::Executed;
         }
-        case 42: { // lha
+        case 42: { // lha: load halfword algebraic (sign-extended)
             const std::uint64_t address = (ra ? state_.gpr[ra] : 0) + static_cast<std::uint64_t>(simm);
-            if (address > memory_.size() || memory_.size() - static_cast<std::size_t>(address) < 2 || (address & 1U)) {
+            std::uint16_t raw = 0;
+            if (!Read16(address, raw)) {
                 state_.dar = address;
                 return RaiseException(0x300, 0x40000000U);
             }
-            const auto p = static_cast<std::size_t>(address);
-            const std::uint16_t raw = (std::uint16_t(memory_[p]) << 8) | memory_[p + 1];
             state_.gpr[rt] = static_cast<std::uint64_t>(static_cast<std::int64_t>(static_cast<std::int16_t>(raw)));
             return StepResult::Executed;
         }
-        case 43: { // lhau
+        case 43: { // lhau: load halfword algebraic with update
             if (ra == 0 || ra == rt) return StepResult::InvalidInstruction;
             const std::uint64_t address = state_.gpr[ra] + static_cast<std::uint64_t>(simm);
-            if (address > memory_.size() || memory_.size() - static_cast<std::size_t>(address) < 2 || (address & 1U)) {
+            std::uint16_t raw = 0;
+            if (!Read16(address, raw)) {
                 state_.dar = address;
                 return RaiseException(0x300, 0x40000000U);
             }
-            const auto p = static_cast<std::size_t>(address);
-            const std::uint16_t raw = (std::uint16_t(memory_[p]) << 8) | memory_[p + 1];
             state_.gpr[rt] = static_cast<std::uint64_t>(static_cast<std::int64_t>(static_cast<std::int16_t>(raw)));
             state_.gpr[ra] = address;
             return StepResult::Executed;
