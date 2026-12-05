@@ -1,5 +1,14 @@
 # SPX3
 
+**Development milestone: v0.2b**
+
+## v0.2b milestone
+- Added a Performance configuration submenu for FPS cap, emulated clock scaling (overclock/underclock presets), and Cycle Skip levels.
+- Added validated performance settings model and automated boundary tests.
+- These values are currently configuration/UI policy only; they are not yet connected to the PPU/SPU scheduler or RSX frame pacing. No FPS gain or real overclock is claimed.
+- Windows build and SPX3 Windows CI passed for the v0.2b milestone commit.
+
+
 Independent, experimental PlayStation 3 emulator project for Windows.
 
 ## Goals
