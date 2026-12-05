@@ -381,7 +381,7 @@ int main() {
         if (cpu.state().gpr[4] != 0x1234000000FF0000ULL) SPX3_TEST_FAIL();
 
         cpu.state().pc = 4;
-        cpu.state().gpr[3] = 0xFFFF000000000000ULL;
+        cpu.state().gpr[3] = 0x00000000FFFF0000ULL;
         const std::uint32_t andis = (29U << 26) | (3U << 21) | (5U << 16) | 0x00FFU;
         if (!cpu.Write32(4, andis) || cpu.Step() != spx3::ppu::StepResult::Executed) SPX3_TEST_FAIL();
         if (cpu.state().gpr[5] != 0x0000000000FF0000ULL) SPX3_TEST_FAIL();
