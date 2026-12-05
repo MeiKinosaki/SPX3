@@ -17,6 +17,7 @@ struct State {
     std::uint64_t srr1 = 0;
     std::uint64_t dar = 0;
     std::uint32_t dsisr = 0;
+    std::uint64_t msr = 0;
     std::uint64_t exception_vector = 0x700;
 };
 enum class StepResult { Executed, Halted, InvalidInstruction, MemoryFault, Exception };
@@ -113,7 +114,8 @@ public:
     }
     StepResult RaiseException(std::uint64_t vector, std::uint32_t syndrome = 0) noexcept {
         state_.srr0 = state_.pc;
-        state_.srr1 = 0;
+        state_.srr1 = state_.msr;
+        state_.msr = 0;
         state_.dsisr = syndrome;
         state_.exception_vector = vector;
         state_.pc = vector;
@@ -204,7 +206,8 @@ public:
         }
         case 19: {
             const unsigned xo = (op >> 1) & 1023U;
-            if (xo == 50U) { // rfi: minimal SRR0 return; MSR restoration pending
+            if (xo == 50U) { // rfi: restore machine state and resume at SRR0
+                state_.msr = state_.srr1;
                 state_.pc = state_.srr0;
                 return StepResult::Executed;
             }
@@ -230,7 +233,7 @@ public:
         case 31: {
             const unsigned xo = (op >> 1) & 1023U;
             if (xo == 19U) { state_.gpr[rt] = state_.cr; return StepResult::Executed; } // mfcr
-            if (xo == 146U) { state_.pc = state_.srr0; return StepResult::Executed; } // rfi (minimal return)
+            if (xo == 146U) { state_.msr = state_.gpr[rt]; return StepResult::Executed; } // mtmsr
             if (xo == 144U) { // mtcrf
                 const unsigned fxm = (op >> 12) & 0xFFU;
                 const std::uint32_t source = static_cast<std::uint32_t>(state_.gpr[rt]);
