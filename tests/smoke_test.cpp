@@ -530,6 +530,14 @@ int main() {
         const std::uint32_t mflr = (31U << 26) | (9U << 21) | (8U << 16) | (339U << 1);
         if (!cpu.Write32(0, mflr)) SPX3_TEST_FAIL();
         if (cpu.Step()!=spx3::ppu::StepResult::Executed || cpu.state().gpr[9]!=0x40) SPX3_TEST_FAIL();
+        // mtspr r10,DAR and mtspr r11,DSISR.
+        cpu.state().gpr[10] = 0x123456789ABCDEF0ULL;
+        cpu.state().gpr[11] = 0xA5A55A5AU;
+        const std::uint32_t mtdar = (31U << 26) | (10U << 21) | (19U << 16) | (467U << 1);
+        const std::uint32_t mtdsisr = (31U << 26) | (11U << 21) | (18U << 16) | (467U << 1);
+        if (!cpu.Write32(8, mtdar) || !cpu.Write32(12, mtdsisr)) SPX3_TEST_FAIL();
+        if (cpu.Step()!=spx3::ppu::StepResult::Executed || cpu.state().dar!=0x123456789ABCDEF0ULL) SPX3_TEST_FAIL();
+        if (cpu.Step()!=spx3::ppu::StepResult::Executed || cpu.state().dsisr!=0xA5A55A5AU) SPX3_TEST_FAIL();
         cpu.state().gpr[3] = 0x000000FFU;
         // rlwinm r4,r3,8,0,31
         const std::uint32_t rlwinm = (21U << 26) | (3U << 21) | (4U << 16) | (8U << 11) | (0U << 6) | (31U << 1);
