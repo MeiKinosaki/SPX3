@@ -290,6 +290,18 @@ public:
                 if (op & 1U) SetCrField(0, result, 0, true);
                 return StepResult::Executed;
             }
+            if (xo == 136U) { // subfe: RB - RA - (1 - CA)
+                const std::uint64_t lhs = state_.gpr[rb], rhs = state_.gpr[ra];
+                const std::uint64_t carryIn = (state_.xer >> 29) & 1U;
+                const std::uint64_t borrow = 1U - carryIn;
+                const std::uint64_t result = lhs - rhs - borrow;
+                constexpr std::uint32_t kXerCarry = 1U << 29;
+                const bool noBorrow = borrow ? (lhs > rhs) : (lhs >= rhs);
+                if (noBorrow) state_.xer |= kXerCarry; else state_.xer &= ~kXerCarry;
+                state_.gpr[rt] = result;
+                if (op & 1U) SetCrField(0, result, 0, true);
+                return StepResult::Executed;
+            }
             if (xo == 8U) { // subfc: RB - RA, XER[CA] indicates no borrow
                 const std::uint64_t lhs = state_.gpr[rb], rhs = state_.gpr[ra];
                 const std::uint64_t result = lhs - rhs;
