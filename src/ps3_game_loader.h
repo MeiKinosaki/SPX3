@@ -2,6 +2,7 @@
 #include "elf_loader.h"
 #include "param_sfo.h"
 #include "ps3_address_space.h"
+#include "self_container.h"
 #include "ppu_interpreter.h"
 #include <algorithm>
 #include <cstdint>
@@ -75,9 +76,13 @@ inline GameLoadResult LoadPs3GameExecutable(const std::filesystem::path& selecte
     }
     if (bytes.size() >= 4 && bytes[0] == 0x53 && bytes[1] == 0x43 &&
         bytes[2] == 0x45 && bytes[3] == 0x00) {
-        result.status = GameLoadStatus::UnsupportedEncryptedSelf;
-        result.detail = "Sony SELF container detected. Decryption/authentication and firmware keys are not implemented; no code was loaded.";
-        return result;
+        auto self = ReconstructDebugSelfElf(bytes);
+        if (self.status != SelfParseStatus::Ready) {
+            result.status = GameLoadStatus::UnsupportedEncryptedSelf;
+            result.detail = self.detail;
+            return result;
+        }
+        bytes = std::move(self.elf);
     }
     Elf64Image image;
     if (!ParsePpuElf64(bytes, image)) {
