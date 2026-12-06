@@ -746,7 +746,7 @@ void PrepareGameFolderForBoot() {
     MessageBoxW(g_main, message.c_str(), L"SPX3 - carregamento integrado", MB_OK |
         (result.status == spx3::loader::GameLoadStatus::ReadyForPpu ? MB_ICONINFORMATION : MB_ICONWARNING));
     SetStatus(result.status == spx3::loader::GameLoadStatus::ReadyForPpu
-        ? L"ELF carregado e PPU posicionada no entry point; execução contínua ainda não implementada."
+        ? L"Executável ELF carregado. PPU pronta para iniciar pelo menu Executar."
         : L"Jogo não inicializado. Consulte o motivo do carregamento.");
 }
 void OpenGameFile() {
@@ -756,13 +756,53 @@ void OpenGameFile() {
     ofn.hwndOwner = g_main;
     ofn.lpstrFile = path;
     ofn.nMaxFile = MAX_PATH;
-    ofn.lpstrFilter = L"Arquivos de jogo PS3 (*.iso;*.elf;*.self)\0*.iso;*.elf;*.self\0Todos os arquivos (*.*)\0*.*\0";
+    ofn.lpstrFilter = L"Executáveis PS3 ELF/SELF (*.elf;*.self;*.bin)\0*.elf;*.self;*.bin\0Imagens PS3 (*.iso)\0*.iso\0Todos os arquivos (*.*)\0*.*\0";
     ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST;
-    if (GetOpenFileNameW(&ofn)) {
-        g_last_path = path;
-        SetStatus(L"Arquivo selecionado. A inicialização de jogos ainda não está implementada.");
-        NotReady(L"Iniciar jogo");
+    if (!GetOpenFileNameW(&ofn)) return;
+    g_last_path = path;
+    const std::filesystem::path selected(path);
+    const auto extension = selected.extension().wstring();
+    if (_wcsicmp(extension.c_str(), L".elf") != 0 &&
+        _wcsicmp(extension.c_str(), L".self") != 0 &&
+        _wcsicmp(extension.c_str(), L".bin") != 0) {
+        const auto inspection = InspectIsoFile(selected.wstring());
+        std::wstring message = L"Imagem ISO selecionada. ";
+        message += Utf8ToWide(inspection.detail);
+        message += L"\nA montagem do sistema de arquivos e o boot da ISO ainda não estão integrados.";
+        MessageBoxW(g_main, message.c_str(), L"SPX3 - imagem de disco", MB_OK | MB_ICONINFORMATION);
+        SetStatus(L"ISO reconhecida para inspeção; montagem e inicialização ainda pendentes.");
+        return;
     }
+    spx3::ppu::State loadedState{};
+    const auto result = spx3::loader::LoadPs3GameExecutable(selected, g_guest_memory, loadedState);
+    g_ppu_image_loaded = result.status == spx3::loader::GameLoadStatus::ReadyForPpu;
+    KillTimer(g_main, 2);
+    g_ppu_running = false;
+    if (g_ppu_image_loaded) {
+        g_ppu.state() = loadedState;
+        g_ppu_initial_state = loadedState;
+        g_syscalls.RegisterProcessServices(g_process_identity);
+        g_syscalls.RegisterMemoryServices(g_memory_services);
+        g_ppu.SetSyscallHandler(&DispatchPs3Syscall, &g_syscalls);
+    }
+    std::wstring message = L"Resultado: ";
+    message += g_ppu_image_loaded ? L"executável carregado" :
+        (result.status == spx3::loader::GameLoadStatus::UnsupportedEncryptedSelf
+            ? L"SELF comercial criptografado não suportado"
+            : L"falha ao carregar executável");
+    message += L"\n\n";
+    message += Utf8ToWide(result.detail);
+    if (g_ppu_image_loaded) {
+        wchar_t entry[32]{};
+        swprintf_s(entry, L"%llX", static_cast<unsigned long long>(result.entry));
+        message += L"\nEntry point: 0x";
+        message += entry;
+    }
+    MessageBoxW(g_main, message.c_str(), L"SPX3 - carregamento de executável", MB_OK |
+        (g_ppu_image_loaded ? MB_ICONINFORMATION : MB_ICONWARNING));
+    SetStatus(g_ppu_image_loaded
+        ? L"ELF carregado e PPU pronta para execução."
+        : L"Executável não inicializado; consulte o motivo apresentado.");
 }
 void SetMemoryProfile(spx3::memory::MemoryProfile profile) {
     g_memory_profile = profile;
