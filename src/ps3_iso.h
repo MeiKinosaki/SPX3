@@ -151,4 +151,39 @@ inline bool FindPs3ParamSfoInIso(const IsoReadAt& readAt, uint64_t imageSize, Is
     if (!FindIsoDirectoryEntry(readAt, imageSize, root, "PS3_GAME", ps3Game) || !ps3Game.directory) return false;
     return FindIsoDirectoryEntry(readAt, imageSize, ps3Game, "PARAM.SFO", result) && !result.directory;
 }
+inline bool FindPs3IsoExecutable(const IsoReadAt& readAt, uint64_t imageSize,
+                                 IsoFileEntry& executable, IsoFileEntry* paramSfo = nullptr) {
+    if (!readAt || imageSize < 17ULL * kPs3IsoSectorSize) return false;
+    std::vector<unsigned char> pvd;
+    if (!readAt(16ULL * kPs3IsoSectorSize, kPs3IsoSectorSize, pvd) ||
+        pvd.size() != kPs3IsoSectorSize || pvd[0] != 1 ||
+        pvd[1] != 'C' || pvd[2] != 'D' || pvd[3] != '0' ||
+        pvd[4] != '0' || pvd[5] != '1') return false;
+    const size_t rootPos = 156;
+    if (pvd[rootPos] < 34 || rootPos + pvd[rootPos] > pvd.size()) return false;
+    IsoFileEntry root;
+    if (!ReadIsoBoth32(pvd, rootPos + 2, root.extent_lba) ||
+        !ReadIsoBoth32(pvd, rootPos + 10, root.size)) return false;
+    root.directory = (pvd[rootPos + 25] & 0x02) != 0;
+    IsoFileEntry game, usrdir;
+    if (!FindIsoDirectoryEntry(readAt, imageSize, root, "PS3_GAME", game) || !game.directory)
+        return false;
+    if (paramSfo && (!FindIsoDirectoryEntry(readAt, imageSize, game, "PARAM.SFO", *paramSfo) ||
+                     paramSfo->directory)) return false;
+    if (!FindIsoDirectoryEntry(readAt, imageSize, game, "USRDIR", usrdir) || !usrdir.directory)
+        return false;
+    if (FindIsoDirectoryEntry(readAt, imageSize, usrdir, "EBOOT.BIN", executable) &&
+        !executable.directory) return true;
+    return FindIsoDirectoryEntry(readAt, imageSize, usrdir, "EBOOT.ELF", executable) &&
+        !executable.directory;
+}
+inline bool ReadIsoFileEntry(const IsoReadAt& readAt, uint64_t imageSize,
+                             const IsoFileEntry& entry, std::vector<unsigned char>& bytes,
+                             size_t maximumBytes = 256U * 1024U * 1024U) {
+    if (!readAt || entry.directory || entry.size > maximumBytes) return false;
+    const uint64_t offset = static_cast<uint64_t>(entry.extent_lba) * kPs3IsoSectorSize;
+    if (offset > imageSize || entry.size > imageSize - offset) return false;
+    return readAt(offset, entry.size, bytes) && bytes.size() == entry.size;
+}
+
 }
