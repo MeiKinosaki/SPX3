@@ -126,6 +126,15 @@ public:
         for (std::uint64_t bit = 0x8000000000000000ULL; (value & bit) == 0; bit >>= 1U) ++count;
         return count;
     }
+    static std::uint64_t Mask64(unsigned begin, unsigned end) noexcept {
+        std::uint64_t mask = 0;
+        for (unsigned bit = 0; bit < 64; ++bit) {
+            const bool selected = begin <= end ? (bit >= begin && bit <= end)
+                                                : (bit >= begin || bit <= end);
+            if (selected) mask |= (std::uint64_t(1) << (63U - bit));
+        }
+        return mask;
+    }
     static std::uint64_t Mask32(unsigned mb, unsigned me) noexcept {
         std::uint64_t mask = 0;
         for (unsigned bit = 0; bit < 32; ++bit) {
@@ -442,12 +451,28 @@ public:
             if (op & 1U) SetCrField(0, state_.gpr[ra], 0, true);
             return StepResult::Executed;
         }
+        case 30: { // PPC64 rotate-left-doubleword immediate forms (MD)
+            const unsigned xo = (op >> 2) & 7U;
+            if (xo > 3U) return StepResult::InvalidInstruction;
+            const unsigned shift = ((op >> 11) & 31U) | ((op & 2U) << 4U);
+            const unsigned maskBegin = ((op >> 6) & 31U) | ((op & 0x20U) << 1U);
+            const unsigned maskEnd = xo == 1U ? maskBegin : (xo == 2U ? ((63U - shift) & 63U) : 63U);
+            const std::uint64_t rotated = shift
+                ? ((state_.gpr[rt] << shift) | (state_.gpr[rt] >> (64U - shift)))
+                : state_.gpr[rt];
+            const std::uint64_t mask = Mask64(maskBegin, maskEnd);
+            if (xo == 3U) state_.gpr[ra] = (state_.gpr[ra] & ~mask) | (rotated & mask);
+            else state_.gpr[ra] = rotated & mask;
+            if (op & 1U) SetCrField(0, state_.gpr[ra], 0, true);
+            return StepResult::Executed;
+        }
         case 31: {
             const unsigned xo = (op >> 1) & 1023U;
             // Indexed integer loads/stores used heavily by PPC64 code.
             if (xo == 21U || xo == 53U || xo == 23U || xo == 55U ||
-                xo == 87U || xo == 119U || xo == 279U || xo == 311U) {
-                const bool update = xo == 53U || xo == 55U || xo == 119U || xo == 311U;
+                xo == 87U || xo == 119U || xo == 279U || xo == 311U ||
+                xo == 343U || xo == 375U) {
+                const bool update = xo == 53U || xo == 55U || xo == 119U || xo == 311U || xo == 375U;
                 if (update && (ra == 0U || ra == rt)) return StepResult::InvalidInstruction;
                 const std::uint64_t address = (ra ? state_.gpr[ra] : 0) + state_.gpr[rb];
                 std::uint64_t value = 0;
@@ -455,7 +480,7 @@ public:
                 if (xo == 21U || xo == 53U) ok = Read64(address, value);
                 else if (xo == 23U || xo == 55U) { std::uint32_t v=0; ok=Read32(address,v); value=v; }
                 else if (xo == 87U || xo == 119U) { std::uint8_t v=0; ok=Read8(address,v); value=v; }
-                else { std::uint16_t v=0; ok=Read16(address,v); value=v; }
+                else { std::uint16_t v=0; ok=Read16(address,v); value=(xo == 343U || xo == 375U) ? static_cast<std::uint64_t>(static_cast<std::int64_t>(static_cast<std::int16_t>(v))) : v; }
                 if (!ok) { state_.dar=address; return RaiseException(0x300,0x40000000U); }
                 state_.gpr[rt]=value;
                 if (update) state_.gpr[ra]=address;
