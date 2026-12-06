@@ -96,12 +96,12 @@ public:
 
  // LV2 user-memory allocation arena. Allocations are 64 KiB aligned and
  // remain inside the currently declared 0xC0000000 guest region.
- bool Allocate(std::uint64_t size, std::uint32_t& guestAddress) noexcept {
+ bool Allocate(std::uint64_t size, std::uint64_t alignment, std::uint32_t& guestAddress) noexcept {
   constexpr std::uint64_t arenaBegin=0xC0000000ULL, arenaEnd=0xD0000000ULL;
-  constexpr std::uint64_t granularity=64ULL*1024ULL;
-  if(!size || size>arenaEnd-arenaBegin) return false;
-  if(size>UINT64_MAX-(granularity-1)) return false;
-  const std::uint64_t rounded=(size+granularity-1)&~(granularity-1);
+  if (!size || (alignment != 0x10000ULL && alignment != 0x100000ULL) || size > arenaEnd-arenaBegin) return false;
+  const std::uint64_t granularity = alignment;
+  if (size > UINT64_MAX - (granularity - 1)) return false;
+  const std::uint64_t rounded = (size + granularity - 1) & ~(granularity - 1);
   std::uint64_t candidate=arenaBegin;
   for (;;) {
    if (candidate > arenaEnd || rounded > arenaEnd - candidate) return false;
