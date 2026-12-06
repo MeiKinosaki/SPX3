@@ -114,6 +114,18 @@ public:
         shift &= 63U;
         return shift ? ((value << shift) | (value >> (64U - shift))) : value;
     }
+    static unsigned CountLeadingZeros32(std::uint32_t value) noexcept {
+        if (!value) return 32U;
+        unsigned count = 0;
+        for (std::uint32_t bit = 0x80000000U; (value & bit) == 0; bit >>= 1U) ++count;
+        return count;
+    }
+    static unsigned CountLeadingZeros64(std::uint64_t value) noexcept {
+        if (!value) return 64U;
+        unsigned count = 0;
+        for (std::uint64_t bit = 0x8000000000000000ULL; (value & bit) == 0; bit >>= 1U) ++count;
+        return count;
+    }
     static std::uint64_t Mask32(unsigned mb, unsigned me) noexcept {
         std::uint64_t mask = 0;
         for (unsigned bit = 0; bit < 32; ++bit) {
@@ -554,12 +566,12 @@ public:
             }
             if (xo == 26U) { // cntlzw
                 const std::uint32_t v=static_cast<std::uint32_t>(state_.gpr[rt]);
-                state_.gpr[ra]=v ? static_cast<std::uint64_t>(__builtin_clz(v)) : 32U;
+                state_.gpr[ra]=CountLeadingZeros32(v);
                 return StepResult::Executed;
             }
             if (xo == 58U) { // cntlzd
                 const std::uint64_t v=state_.gpr[rt];
-                state_.gpr[ra]=v ? static_cast<std::uint64_t>(__builtin_clzll(v)) : 64U;
+                state_.gpr[ra]=CountLeadingZeros64(v);
                 return StepResult::Executed;
             }
             if (xo == 922U) { state_.gpr[ra]=static_cast<std::uint64_t>(static_cast<std::int64_t>(static_cast<std::int16_t>(state_.gpr[rt]))); return StepResult::Executed; } // extsh
