@@ -74,7 +74,6 @@ inline SelfParseResult ReconstructDebugSelfElf(const std::vector<std::uint8_t>& 
     const std::uint8_t* ext = bytes.data() + 32U;
     const std::uint64_t elfHeaderOffset = SelfBe64(ext + 16U);
     const std::uint64_t programHeaderOffset = SelfBe64(ext + 24U);
-    const std::uint64_t sectionHeaderOffset = SelfBe64(ext + 32U);
     const std::uint64_t segmentTableOffset = SelfBe64(ext + 40U);
 
     const auto rangeFits = [&](std::uint64_t off, std::uint64_t len) {
@@ -149,7 +148,14 @@ inline SelfParseResult ReconstructDebugSelfElf(const std::vector<std::uint8_t>& 
         const std::uint64_t fileOffset = SelfBe64(ph + 8U);
         const std::uint64_t fileBytes = SelfBe64(ph + 32U);
         const std::uint64_t memoryBytes = SelfBe64(ph + 40U);
-        const std::uint64_t extAt = segmentTableOffset + static_cast<std::uint64_t>(i) * 32U;
+        const std::uint64_t extDelta = static_cast<std::uint64_t>(i) * 32U;
+        if (segmentTableOffset > std::numeric_limits<std::uint64_t>::max() - extDelta) {
+            result.status = SelfParseStatus::InvalidElfLayout;
+            result.detail = "SELF segment-extension table offset overflows.";
+            result.elf.clear();
+            return result;
+        }
+        const std::uint64_t extAt = segmentTableOffset + extDelta;
         if (!rangeFits(extAt, 32U) || fileBytes > memoryBytes ||
             fileOffset > outputLimit || fileBytes > outputLimit - fileOffset) {
             result.status = SelfParseStatus::InvalidElfLayout;
@@ -161,26 +167,22 @@ inline SelfParseResult ReconstructDebugSelfElf(const std::vector<std::uint8_t>& 
         const std::uint64_t dataOffset = SelfBe64(segment);
         const std::uint64_t dataSize = SelfBe64(segment + 8U);
         const std::uint32_t compression = SelfBe32(segment + 16U);
-        const std::uint64_t encryption = SelfBe64(segment + 24U);
+        // Debug/fSELF has no metadata encryption layer. The extension's
+        // encryption status is not a retail key/decryption instruction here.
+        if (dataSize == 0U || dataOffset < headerSize) continue;
         if (compression != 1U) {
             result.status = SelfParseStatus::UnsupportedCompression;
             result.detail = "Debug SELF contains a compressed segment; zlib reconstruction is not integrated yet.";
             result.elf.clear();
             return result;
         }
-        if (encryption != 0U) {
-            result.status = SelfParseStatus::UnsupportedSegmentEncryption;
-            result.detail = "Debug SELF segment is marked encrypted; refusing to load ciphertext.";
-            result.elf.clear();
-            return result;
-        }
-        if (dataSize < fileBytes || !rangeFits(dataOffset, fileBytes)) {
+        if (dataSize != fileBytes || !rangeFits(dataOffset, dataSize)) {
             result.status = SelfParseStatus::InvalidElfLayout;
             result.detail = "SELF segment data is truncated or outside the file.";
             result.elf.clear();
             return result;
         }
-        const std::uint64_t end = fileOffset + fileBytes;
+        const std::uint64_t end = fileOffset + dataSize;
         if (end > outputLimit) {
             result.status = SelfParseStatus::InvalidElfLayout;
             result.detail = "Reconstructed PT_LOAD data exceeds the output budget.";
@@ -189,15 +191,15 @@ inline SelfParseResult ReconstructDebugSelfElf(const std::vector<std::uint8_t>& 
         }
         if (result.elf.size() < end) result.elf.resize(static_cast<std::size_t>(end), 0);
         std::copy(bytes.begin() + static_cast<std::ptrdiff_t>(dataOffset),
-                  bytes.begin() + static_cast<std::ptrdiff_t>(dataOffset + fileBytes),
+                  bytes.begin() + static_cast<std::ptrdiff_t>(dataOffset + dataSize),
                   result.elf.begin() + static_cast<std::ptrdiff_t>(fileOffset));
-        if (fileBytes > std::numeric_limits<std::size_t>::max() - result.loadedBytes) {
+        if (dataSize > std::numeric_limits<std::size_t>::max() - result.loadedBytes) {
             result.status = SelfParseStatus::InvalidElfLayout;
             result.detail = "SELF PT_LOAD byte count overflow.";
             result.elf.clear();
             return result;
         }
-        result.loadedBytes += static_cast<std::size_t>(fileBytes);
+        result.loadedBytes += static_cast<std::size_t>(dataSize);
     }
 
     result.entry = entry;
