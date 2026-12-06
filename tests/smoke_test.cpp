@@ -867,6 +867,29 @@ int main() {
         spu.ExecuteXor(7, 1, 2);
         if (spu.reg(7).bytes[3] != 0x03U)
             SPX3_TEST_FAIL();
+        // SPU word-lane comparisons: equality and signed greater-than.
+        spx3::spu::Register128 cmpA{};
+        spx3::spu::Register128 cmpB{};
+        const std::uint32_t cmpWordsA[4] = {5U, 0xFFFFFFFFU, 7U, 0x80000000U};
+        const std::uint32_t cmpWordsB[4] = {5U, 1U, 8U, 0x7FFFFFFFU};
+        for (std::size_t lane = 0; lane < 4; ++lane) {
+            const std::size_t off = lane * 4;
+            for (unsigned byte = 0; byte < 4; ++byte) {
+                cmpA.bytes[off + byte] = static_cast<std::uint8_t>(cmpWordsA[lane] >> (24U - byte * 8U));
+                cmpB.bytes[off + byte] = static_cast<std::uint8_t>(cmpWordsB[lane] >> (24U - byte * 8U));
+            }
+        }
+        spu.set_reg(10, cmpA);
+        spu.set_reg(11, cmpB);
+        spu.ExecuteCompareEqualWord(12, 10, 11);
+        if (spu.reg(12).bytes[0] != 0xFFU || spu.reg(12).bytes[1] != 0xFFU ||
+            spu.reg(12).bytes[2] != 0xFFU || spu.reg(12).bytes[3] != 0xFFU ||
+            spu.reg(12).bytes[4] != 0U || spu.reg(12).bytes[8] != 0U)
+            SPX3_TEST_FAIL();
+        spu.ExecuteCompareGreaterSignedWord(13, 10, 11);
+        if (spu.reg(13).bytes[0] != 0U || spu.reg(13).bytes[4] != 0U ||
+            spu.reg(13).bytes[8] != 0U || spu.reg(13).bytes[12] != 0xFFU)
+            SPX3_TEST_FAIL();
         spx3::spu::Register128 reg{};
         reg.bytes[0] = 0xA5U;
         reg.bytes[15] = 0x5AU;
