@@ -98,6 +98,60 @@ public:
         registers_[target % kRegisterCount] = result;
     }
 
+    // Compare four unsigned 32-bit lanes for equality; true lanes become 0xFFFFFFFF.
+    void ExecuteCompareEqualWord(std::size_t target, std::size_t lhs, std::size_t rhs) noexcept {
+        Register128 result{};
+        const auto& a = registers_[lhs % kRegisterCount];
+        const auto& b = registers_[rhs % kRegisterCount];
+        for (std::size_t lane = 0; lane < 4; ++lane) {
+            const std::size_t offset = lane * 4;
+            const std::uint32_t av =
+                (static_cast<std::uint32_t>(a.bytes[offset]) << 24U) |
+                (static_cast<std::uint32_t>(a.bytes[offset + 1]) << 16U) |
+                (static_cast<std::uint32_t>(a.bytes[offset + 2]) << 8U) |
+                static_cast<std::uint32_t>(a.bytes[offset + 3]);
+            const std::uint32_t bv =
+                (static_cast<std::uint32_t>(b.bytes[offset]) << 24U) |
+                (static_cast<std::uint32_t>(b.bytes[offset + 1]) << 16U) |
+                (static_cast<std::uint32_t>(b.bytes[offset + 2]) << 8U) |
+                static_cast<std::uint32_t>(b.bytes[offset + 3]);
+            const std::uint32_t mask = av == bv ? 0xFFFFFFFFU : 0U;
+            result.bytes[offset] = static_cast<std::uint8_t>(mask >> 24U);
+            result.bytes[offset + 1] = static_cast<std::uint8_t>(mask >> 16U);
+            result.bytes[offset + 2] = static_cast<std::uint8_t>(mask >> 8U);
+            result.bytes[offset + 3] = static_cast<std::uint8_t>(mask);
+        }
+        registers_[target % kRegisterCount] = result;
+    }
+
+    // Signed four-lane greater-than comparison; true lanes become 0xFFFFFFFF.
+    void ExecuteCompareGreaterSignedWord(std::size_t target, std::size_t lhs, std::size_t rhs) noexcept {
+        Register128 result{};
+        const auto& a = registers_[lhs % kRegisterCount];
+        const auto& b = registers_[rhs % kRegisterCount];
+        for (std::size_t lane = 0; lane < 4; ++lane) {
+            const std::size_t offset = lane * 4;
+            const std::uint32_t au =
+                (static_cast<std::uint32_t>(a.bytes[offset]) << 24U) |
+                (static_cast<std::uint32_t>(a.bytes[offset + 1]) << 16U) |
+                (static_cast<std::uint32_t>(a.bytes[offset + 2]) << 8U) |
+                static_cast<std::uint32_t>(a.bytes[offset + 3]);
+            const std::uint32_t bu =
+                (static_cast<std::uint32_t>(b.bytes[offset]) << 24U) |
+                (static_cast<std::uint32_t>(b.bytes[offset + 1]) << 16U) |
+                (static_cast<std::uint32_t>(b.bytes[offset + 2]) << 8U) |
+                static_cast<std::uint32_t>(b.bytes[offset + 3]);
+            const std::int32_t av = static_cast<std::int32_t>(au);
+            const std::int32_t bv = static_cast<std::int32_t>(bu);
+            const std::uint32_t mask = av > bv ? 0xFFFFFFFFU : 0U;
+            result.bytes[offset] = static_cast<std::uint8_t>(mask >> 24U);
+            result.bytes[offset + 1] = static_cast<std::uint8_t>(mask >> 16U);
+            result.bytes[offset + 2] = static_cast<std::uint8_t>(mask >> 8U);
+            result.bytes[offset + 3] = static_cast<std::uint8_t>(mask);
+        }
+        registers_[target % kRegisterCount] = result;
+    }
+
     void ExecuteXor(std::size_t target, std::size_t lhs, std::size_t rhs) noexcept {
         Register128 result{};
         const auto& a = registers_[lhs % kRegisterCount];
