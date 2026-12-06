@@ -69,6 +69,30 @@ public:
   return !(a&3U)&&Write(a,b.data(),4);
  }
 
+
+ bool ReserveRange(std::uint64_t base, std::uint64_t size) noexcept {
+  if (!size || !IsMapped(base, static_cast<std::size_t>(size), Access::Write) ||
+      size > UINT64_MAX - base) return false;
+  const auto end = base + size;
+  for (const auto& range : reservedRanges_) {
+   const auto otherEnd = range.first + range.second;
+   if (base < otherEnd && range.first < end) return false;
+  }
+  for (const auto& item : allocations_) {
+   const auto otherEnd = item.first + item.second;
+   if (base < otherEnd && item.first < end) return false;
+  }
+  try { reservedRanges_.emplace_back(base, size); }
+  catch (...) { return false; }
+  return true;
+ }
+ bool UnreserveRange(std::uint64_t base) noexcept {
+  for (auto it = reservedRanges_.begin(); it != reservedRanges_.end(); ++it) {
+   if (it->first == base) { reservedRanges_.erase(it); return true; }
+  }
+  return false;
+ }
+
  // LV2 user-memory allocation arena. Allocations are 64 KiB aligned and
  // remain inside the currently declared 0xC0000000 guest region.
  bool Allocate(std::uint64_t size, std::uint32_t& guestAddress) noexcept {
@@ -78,13 +102,27 @@ public:
   if(size>UINT64_MAX-(granularity-1)) return false;
   const std::uint64_t rounded=(size+granularity-1)&~(granularity-1);
   std::uint64_t candidate=arenaBegin;
-  for(const auto& item:allocations_){
-   const auto begin=item.first, end=begin+item.second;
-   if(candidate<=begin && rounded<=begin-candidate) break;
-   if(candidate<end) candidate=end;
-   candidate=(candidate+granularity-1)&~(granularity-1);
+  for (;;) {
+   if (candidate > arenaEnd || rounded > arenaEnd - candidate) return false;
+   std::uint64_t nextCandidate = candidate;
+   bool conflict = false;
+   for (const auto& item : allocations_) {
+    const auto begin = item.first, end = begin + item.second;
+    if (candidate < end && begin < candidate + rounded) {
+     nextCandidate = std::max(nextCandidate, end);
+     conflict = true;
+    }
+   }
+   for (const auto& range : reservedRanges_) {
+    const auto begin = range.first, end = begin + range.second;
+    if (candidate < end && begin < candidate + rounded) {
+     nextCandidate = std::max(nextCandidate, end);
+     conflict = true;
+    }
+   }
+   if (!conflict) break;
+   candidate = (nextCandidate + granularity - 1) & ~(granularity - 1);
   }
-  if(candidate>arenaEnd || rounded>arenaEnd-candidate) return false;
   try { allocations_.emplace(candidate,rounded); } catch (...) { return false; }
   guestAddress=static_cast<std::uint32_t>(candidate);
   return true;
@@ -109,5 +147,6 @@ private:
  std::unordered_map<std::uint64_t,std::array<std::uint8_t,kPageSize>> pages_;
  std::size_t maxPages_;
  std::map<std::uint64_t,std::uint64_t> allocations_;
+ std::vector<std::pair<std::uint64_t,std::uint64_t>> reservedRanges_;
 };
 }
