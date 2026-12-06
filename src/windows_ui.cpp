@@ -74,6 +74,8 @@ spx3::kernel::ProcessIdentity g_process_identity{};
 spx3::kernel::MemoryServicesContext g_memory_services{ &g_guest_memory };
 spx3::ppu::Interpreter g_ppu(g_guest_memory);
 bool g_ppu_image_loaded = false;
+bool g_ppu_running = false;
+spx3::ppu::State g_ppu_initial_state{};
 std::wstring g_search_text;
 std::wstring g_last_path, g_game_folder;
 std::vector<std::wstring> g_game_paths;
@@ -715,7 +717,12 @@ void PrepareGameFolderForBoot() {
     const auto result = spx3::loader::LoadPs3GameExecutable(
         std::filesystem::path(selected), g_guest_memory, loadedState);
     g_ppu_image_loaded = result.status == spx3::loader::GameLoadStatus::ReadyForPpu;
-    if (g_ppu_image_loaded) g_ppu.state() = loadedState;
+    if (g_ppu_image_loaded) {
+        g_ppu.state() = loadedState;
+        g_ppu_initial_state = loadedState;
+        g_ppu_running = false;
+        KillTimer(g_main, 2);
+    }
     if (g_ppu_image_loaded) {
         g_syscalls.RegisterProcessServices(g_process_identity);
         g_syscalls.RegisterMemoryServices(g_memory_services);
@@ -789,11 +796,22 @@ void SetGraphicsBackend(spx3::graphics::Backend backend) {
     SetStatus(status.c_str());
 }
 
-void RunPpuSlice() {
+void StartPpuExecution() {
     if (!g_ppu_image_loaded) {
-        SetStatus(L"Nenhum ELF PPU carregado; SELF comercial ainda não é suportado.");
+        SetStatus(L"Nenhum executável ELF carregado. SELF comercial ainda não é suportado.");
         return;
     }
+    if (g_ppu_running) return;
+    if (g_ppu.state().halted) {
+        SetStatus(L"PPU parada por instrução de halt; use Reiniciar para voltar ao entry point.");
+        return;
+    }
+    g_ppu_running = true;
+    SetStatus(L"PPU em execução contínua; cada fatia processa até 100 mil instruções.");
+    SetTimer(g_main, 2, 1, nullptr);
+}
+void RunPpuSlice() {
+    if (!g_ppu_image_loaded || !g_ppu_running) return;
     const auto run = g_ppu.Run(100000);
     wchar_t status[256]{};
     if (run.budgetExhausted) {
@@ -808,6 +826,10 @@ void RunPpuSlice() {
             static_cast<unsigned long long>(run.stopPc));
     }
     SetStatus(status);
+    if (!run.budgetExhausted) {
+        KillTimer(g_main, 2);
+        g_ppu_running = false;
+    }
 }
 void HandleCommand(UINT id) {
     switch (id) {
@@ -817,8 +839,23 @@ void HandleCommand(UINT id) {
     case CMD_INSTALL_PKG: NotReady(L"Instalador PKG"); break;
     case CMD_INSTALL_FIRMWARE: NotReady(L"Instalador de firmware"); break;
     case CMD_EXIT: DestroyWindow(g_main); break;
-    case CMD_START: RunPpuSlice(); break;
-    case CMD_PAUSE: case CMD_STOP: case CMD_RESTART: NotReady(L"Controles de execução"); break;
+    case CMD_START: StartPpuExecution(); break;
+    case CMD_PAUSE:
+        KillTimer(g_main, 2); g_ppu_running = false;
+        SetStatus(L"PPU pausada; estado dos registradores e memória preservado.");
+        break;
+    case CMD_STOP:
+        KillTimer(g_main, 2); g_ppu_running = false;
+        if (g_ppu_image_loaded) g_ppu.state().halted = true;
+        SetStatus(L"Execução interrompida. Use Reiniciar para retornar ao entry point.");
+        break;
+    case CMD_RESTART:
+        KillTimer(g_main, 2); g_ppu_running = false;
+        if (g_ppu_image_loaded) {
+            g_ppu.state() = g_ppu_initial_state;
+            SetStatus(L"Estado PPU restaurado ao entry point carregado.");
+        } else SetStatus(L"Nenhum executável carregado.");
+        break;
     case CMD_CPU_SETTINGS: case CMD_GPU_SETTINGS: case CMD_AUDIO_SETTINGS:
     case CMD_IO_SETTINGS: case CMD_SYSTEM_SETTINGS: case CMD_GRAPHICS_SETTINGS:
     case CMD_INPUT_SETTINGS: case CMD_GUI_SETTINGS: case CMD_SHORTCUTS:
@@ -955,6 +992,7 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         return 0;
     case WM_TIMER:
         if (wParam == 1) UpdateMemoryStatus();
+        else if (wParam == 2) RunPpuSlice();
         return 0;
     case WM_COMMAND:
         if (LOWORD(wParam) == ID_SEARCH && HIWORD(wParam) == EN_CHANGE) {
@@ -982,6 +1020,8 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     }
     case WM_DESTROY:
         KillTimer(hwnd, 1);
+        KillTimer(hwnd, 2);
+        g_ppu_running = false;
         if (g_cover_download_thread.joinable()) g_cover_download_thread.join();
         g_cover_download_busy.store(false);
         if (g_cover_images) { ImageList_Destroy(g_cover_images); g_cover_images = nullptr; }
