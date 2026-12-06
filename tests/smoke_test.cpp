@@ -879,12 +879,12 @@ int main() {
         cpu.state().gpr[3] = 0x8123456789ABCDEFULL;
         if (!cpu.Write32(0, md(3, 4, 8, 8, 0)) ||
             cpu.Step() != spx3::ppu::StepResult::Executed ||
-            cpu.state().gpr[4] != 0x23456789ABCDEF00ULL) SPX3_TEST_FAIL();
+            cpu.state().gpr[4] != 0x00456789ABCDEF81ULL) SPX3_TEST_FAIL();
 
         cpu.state().pc = 4;
         if (!cpu.Write32(4, md(3, 5, 8, 47, 1)) ||
             cpu.Step() != spx3::ppu::StepResult::Executed ||
-            cpu.state().gpr[5] != 0x8123456789AB0000ULL) SPX3_TEST_FAIL();
+            cpu.state().gpr[5] != 0x23456789ABCD0000ULL) SPX3_TEST_FAIL();
 
         cpu.state().gpr[6] = 0xFFFFFFFFFFFFFFFFULL;
         cpu.state().pc = 8;
@@ -898,6 +898,8 @@ int main() {
         spx3::ppu::Interpreter cpu(128);
         cpu.memory()[0x40] = 0x80;
         cpu.memory()[0x41] = 0x01;
+        cpu.memory()[0x42] = 0x80;
+        cpu.memory()[0x43] = 0x01;
         cpu.state().gpr[8] = 0x40;
         const std::uint32_t lha = (31U << 26U) | (4U << 21U) |
                                   (8U << 16U) | (9U << 11U) | (343U << 1U);
