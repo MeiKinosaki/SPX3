@@ -870,8 +870,8 @@ int main() {
         // SPU word-lane comparisons: equality and signed greater-than.
         spx3::spu::Register128 cmpA{};
         spx3::spu::Register128 cmpB{};
-        const std::uint32_t cmpWordsA[4] = {5U, 0xFFFFFFFFU, 7U, 0x80000000U};
-        const std::uint32_t cmpWordsB[4] = {5U, 1U, 8U, 0x7FFFFFFFU};
+        const std::uint32_t cmpWordsA[4] = {5U, 0xFFFFFFFFU, 7U, 0x7FFFFFFFU};
+        const std::uint32_t cmpWordsB[4] = {5U, 1U, 8U, 0x80000000U};
         for (std::size_t lane = 0; lane < 4; ++lane) {
             const std::size_t off = lane * 4;
             for (unsigned byte = 0; byte < 4; ++byte) {
