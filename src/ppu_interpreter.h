@@ -30,6 +30,11 @@ public:
     const State& state() const noexcept { return state_; }
     std::vector<std::uint8_t>& memory() noexcept { return memory_; }
     const std::vector<std::uint8_t>& memory() const noexcept { return memory_; }
+    using SyscallHandler = bool (*)(State&, void*) noexcept;
+    void SetSyscallHandler(SyscallHandler handler, void* context = nullptr) noexcept {
+        syscallHandler_ = handler;
+        syscallContext_ = context;
+    }
     bool Read32(std::uint64_t address, std::uint32_t& value) const noexcept {
         if (addressSpace_) return addressSpace_->Read32(address, value);
         if (address > memory_.size() || memory_.size() - static_cast<std::size_t>(address) < 4 || (address & 3U)) return false;
@@ -182,6 +187,11 @@ public:
         const std::uint16_t uimm = static_cast<std::uint16_t>(op);
         const std::int64_t simm = static_cast<std::int16_t>(uimm);
         switch (primary) {
+        case 17: { // sc: enter the PS3 system-call boundary
+            if (syscallHandler_ && syscallHandler_(state_, syscallContext_))
+                return StepResult::Executed;
+            return RaiseException(0xC00, 0);
+        }
         case 7: state_.gpr[rt] = static_cast<std::uint64_t>(static_cast<std::int64_t>(ra ? state_.gpr[ra] : 0) * simm); return StepResult::Executed; // mulli
         case 8: { // subfic: SI - RA, XER[CA] indicates no borrow
             const std::uint64_t lhs = static_cast<std::uint64_t>(simm);
@@ -546,5 +556,7 @@ private:
     State state_{};
     std::vector<std::uint8_t> memory_;
     memory::AddressSpace* addressSpace_ = nullptr;
+    SyscallHandler syscallHandler_ = nullptr;
+    void* syscallContext_ = nullptr;
 };
 } // namespace spx3::ppu
