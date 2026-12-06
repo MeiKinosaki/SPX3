@@ -371,18 +371,30 @@ public:
             state_.gpr[ra] = address;
             return StepResult::Executed;
         }
-        case 58: { // ld (DS-form, XO=0)
-            if ((op & 3U) != 0) return StepResult::InvalidInstruction;
+        case 58: { // ld / ldu / lwa (DS-form)
+            const unsigned dsXo = op & 3U;
+            if (dsXo == 3U || (dsXo == 1U && (ra == 0U || ra == rt))) return StepResult::InvalidInstruction;
             const std::int64_t displacement = static_cast<std::int16_t>(op & 0xFFFCU);
             const std::uint64_t address = (ra ? state_.gpr[ra] : 0) + static_cast<std::uint64_t>(displacement);
-            std::uint64_t value = 0; if (!Read64(address, value)) { state_.dar = address; return RaiseException(0x300, 0x40000000U); }
-            state_.gpr[rt] = value; return StepResult::Executed;
+            if (dsXo == 2U) {
+                std::uint32_t value = 0;
+                if (!Read32(address, value)) { state_.dar = address; return RaiseException(0x300, 0x40000000U); }
+                state_.gpr[rt] = static_cast<std::uint64_t>(static_cast<std::int64_t>(static_cast<std::int32_t>(value)));
+            } else {
+                std::uint64_t value = 0;
+                if (!Read64(address, value)) { state_.dar = address; return RaiseException(0x300, 0x40000000U); }
+                state_.gpr[rt] = value;
+            }
+            if (dsXo == 1U) state_.gpr[ra] = address;
+            return StepResult::Executed;
         }
-        case 62: { // std (DS-form, XO=0)
-            if ((op & 3U) != 0) return StepResult::InvalidInstruction;
+        case 62: { // std / stdu (DS-form)
+            const unsigned dsXo = op & 3U;
+            if (dsXo > 1U || (dsXo == 1U && (ra == 0U || ra == rt))) return StepResult::InvalidInstruction;
             const std::int64_t displacement = static_cast<std::int16_t>(op & 0xFFFCU);
             const std::uint64_t address = (ra ? state_.gpr[ra] : 0) + static_cast<std::uint64_t>(displacement);
             if (!Write64(address, state_.gpr[rt])) { state_.dar = address; return RaiseException(0x300, 0x42000000U); }
+            if (dsXo == 1U) state_.gpr[ra] = address;
             return StepResult::Executed;
         }
         case 18: { // b / bl
@@ -420,6 +432,37 @@ public:
         }
         case 31: {
             const unsigned xo = (op >> 1) & 1023U;
+            // Indexed integer loads/stores used heavily by PPC64 code.
+            if (xo == 21U || xo == 53U || xo == 23U || xo == 55U ||
+                xo == 87U || xo == 119U || xo == 279U || xo == 311U) {
+                const bool update = xo == 53U || xo == 55U || xo == 119U || xo == 311U;
+                if (update && (ra == 0U || ra == rt)) return StepResult::InvalidInstruction;
+                const std::uint64_t address = (ra ? state_.gpr[ra] : 0) + state_.gpr[rb];
+                std::uint64_t value = 0;
+                bool ok = false;
+                if (xo == 21U || xo == 53U) ok = Read64(address, value);
+                else if (xo == 23U || xo == 55U) { std::uint32_t v=0; ok=Read32(address,v); value=v; }
+                else if (xo == 87U || xo == 119U) { std::uint8_t v=0; ok=Read8(address,v); value=v; }
+                else { std::uint16_t v=0; ok=Read16(address,v); value=v; }
+                if (!ok) { state_.dar=address; return RaiseException(0x300,0x40000000U); }
+                state_.gpr[rt]=value;
+                if (update) state_.gpr[ra]=address;
+                return StepResult::Executed;
+            }
+            if (xo == 149U || xo == 181U || xo == 151U || xo == 183U ||
+                xo == 215U || xo == 247U || xo == 407U || xo == 439U) {
+                const bool update = xo == 181U || xo == 183U || xo == 247U || xo == 439U;
+                if (update && (ra == 0U || ra == rt)) return StepResult::InvalidInstruction;
+                const std::uint64_t address = (ra ? state_.gpr[ra] : 0) + state_.gpr[rb];
+                bool ok = false;
+                if (xo == 149U || xo == 181U) ok=Write64(address,state_.gpr[rt]);
+                else if (xo == 151U || xo == 183U) ok=Write32(address,static_cast<std::uint32_t>(state_.gpr[rt]));
+                else if (xo == 215U || xo == 247U) ok=Write8(address,static_cast<std::uint8_t>(state_.gpr[rt]));
+                else ok=Write16(address,static_cast<std::uint16_t>(state_.gpr[rt]));
+                if (!ok) { state_.dar=address; return RaiseException(0x300,0x42000000U); }
+                if (update) state_.gpr[ra]=address;
+                return StepResult::Executed;
+            }
             if (xo == 19U) { state_.gpr[rt] = state_.cr; return StepResult::Executed; } // mfcr
             if (xo == 146U) { state_.msr = state_.gpr[rt]; return StepResult::Executed; } // mtmsr
             if (xo == 144U) { // mtcrf
@@ -507,6 +550,39 @@ public:
                 if (result < lhs) state_.xer |= kXerCarry; else state_.xer &= ~kXerCarry;
                 state_.gpr[rt] = result;
                 if (op & 1U) SetCrField(0, result, 0, true);
+                return StepResult::Executed;
+            }
+            if (xo == 26U) { // cntlzw
+                const std::uint32_t v=static_cast<std::uint32_t>(state_.gpr[rt]);
+                state_.gpr[ra]=v ? static_cast<std::uint64_t>(__builtin_clz(v)) : 32U;
+                return StepResult::Executed;
+            }
+            if (xo == 58U) { // cntlzd
+                const std::uint64_t v=state_.gpr[rt];
+                state_.gpr[ra]=v ? static_cast<std::uint64_t>(__builtin_clzll(v)) : 64U;
+                return StepResult::Executed;
+            }
+            if (xo == 922U) { state_.gpr[ra]=static_cast<std::uint64_t>(static_cast<std::int64_t>(static_cast<std::int16_t>(state_.gpr[rt]))); return StepResult::Executed; } // extsh
+            if (xo == 954U) { state_.gpr[ra]=static_cast<std::uint64_t>(static_cast<std::int64_t>(static_cast<std::int8_t>(state_.gpr[rt]))); return StepResult::Executed; } // extsb
+            if (xo == 986U) { state_.gpr[ra]=static_cast<std::uint64_t>(static_cast<std::int64_t>(static_cast<std::int32_t>(state_.gpr[rt]))); return StepResult::Executed; } // extsw
+            if (xo == 27U) { const unsigned sh=static_cast<unsigned>(state_.gpr[rb]&63U); state_.gpr[ra]=state_.gpr[rt]<<sh; return StepResult::Executed; } // sld
+            if (xo == 539U) { const unsigned sh=static_cast<unsigned>(state_.gpr[rb]&63U); state_.gpr[ra]=state_.gpr[rt]>>sh; return StepResult::Executed; } // srd
+            if (xo == 792U) { const unsigned sh=static_cast<unsigned>(state_.gpr[rb]&31U); const std::int32_t v=static_cast<std::int32_t>(state_.gpr[rt]); state_.gpr[ra]=static_cast<std::uint32_t>(v >> sh); return StepResult::Executed; } // sraw
+            if (xo == 794U) { const unsigned sh=static_cast<unsigned>(state_.gpr[rb]&63U); state_.gpr[ra]=static_cast<std::uint64_t>(static_cast<std::int64_t>(state_.gpr[rt]) >> sh); return StepResult::Executed; } // srad
+            if (xo == 233U) { state_.gpr[rt]=state_.gpr[ra]*state_.gpr[rb]; return StepResult::Executed; } // mulld
+            if (xo == 235U) { const auto v=static_cast<std::uint32_t>(state_.gpr[ra])*static_cast<std::uint32_t>(state_.gpr[rb]); state_.gpr[rt]=static_cast<std::uint64_t>(static_cast<std::int64_t>(static_cast<std::int32_t>(v))); return StepResult::Executed; } // mullw
+            if (xo == 457U || xo == 459U || xo == 489U || xo == 491U) {
+                const bool word=(xo==459U || xo==491U), isUnsigned=(xo==457U || xo==459U);
+                if (word) {
+                    const std::uint32_t lhs=static_cast<std::uint32_t>(state_.gpr[ra]), rhs=static_cast<std::uint32_t>(state_.gpr[rb]);
+                    if (!rhs || (!isUnsigned && lhs==0x80000000U && rhs==0xFFFFFFFFU)) return StepResult::InvalidInstruction;
+                    const std::uint32_t q=isUnsigned ? lhs/rhs : static_cast<std::uint32_t>(static_cast<std::int32_t>(lhs)/static_cast<std::int32_t>(rhs));
+                    state_.gpr[rt]=static_cast<std::uint64_t>(static_cast<std::int64_t>(static_cast<std::int32_t>(q)));
+                } else {
+                    const std::uint64_t lhs=state_.gpr[ra], rhs=state_.gpr[rb];
+                    if (!rhs || (!isUnsigned && lhs==0x8000000000000000ULL && rhs==UINT64_MAX)) return StepResult::InvalidInstruction;
+                    state_.gpr[rt]=isUnsigned ? lhs/rhs : static_cast<std::uint64_t>(static_cast<std::int64_t>(lhs)/static_cast<std::int64_t>(rhs));
+                }
                 return StepResult::Executed;
             }
             if (xo == 104U) { // neg: two's-complement negate
