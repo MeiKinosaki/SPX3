@@ -4,6 +4,7 @@
 #include "ps3_address_space.h"
 #include "self_container.h"
 #include "ps3_iso.h"
+#include "ps3_udf.h"
 #include "ppu_interpreter.h"
 #include <algorithm>
 #include <cstdint>
@@ -250,18 +251,33 @@ inline GameLoadResult LoadPs3GameIso(const std::filesystem::path& isoPath,
         return in.good() || in.gcount() == static_cast<std::streamsize>(length);
     };
     IsoFileEntry executable, sfo;
-    if (!FindPs3IsoExecutable(readAt, imageSize, executable, &sfo)) {
-        result.status = GameLoadStatus::MissingExecutable;
-        result.detail = "ISO9660 PS3_GAME/USRDIR/EBOOT.BIN or EBOOT.ELF was not found. UDF mounting is not yet implemented.";
-        return result;
-    }
-    std::vector<unsigned char> sfoBytes;
-    if (ReadIsoFileEntry(readAt, imageSize, sfo, sfoBytes, 4U * 1024U * 1024U))
-        result.metadata = ParseParamSfo(sfoBytes);
     std::vector<unsigned char> bytes;
-    if (!ReadIsoFileEntry(readAt, imageSize, executable, bytes)) {
-        result.status = GameLoadStatus::IoError;
-        result.detail = "Could not read the PS3 executable from the ISO image.";
+    bool extracted = false;
+    bool usedUdf = false;
+    if (FindPs3IsoExecutable(readAt, imageSize, executable, &sfo)) {
+        std::vector<unsigned char> sfoBytes;
+        if (ReadIsoFileEntry(readAt, imageSize, sfo, sfoBytes, 4U * 1024U * 1024U))
+            result.metadata = ParseParamSfo(sfoBytes);
+        extracted = ReadIsoFileEntry(readAt, imageSize, executable, bytes);
+    } else {
+        UdfVolume udf;
+        if (udf.Open(readAt, imageSize)) {
+            UdfFileEntry udfExecutable, udfSfo;
+            if (udf.FindFile("PS3_GAME/PARAM.SFO", udfSfo)) {
+                std::vector<unsigned char> sfoBytes;
+                if (udf.ReadFile(udfSfo, sfoBytes, 4U * 1024U * 1024U))
+                    result.metadata = ParseParamSfo(sfoBytes);
+            }
+            if (udf.FindFile("PS3_GAME/USRDIR/EBOOT.BIN", udfExecutable) ||
+                udf.FindFile("PS3_GAME/USRDIR/EBOOT.ELF", udfExecutable)) {
+                extracted = udf.ReadFile(udfExecutable, bytes);
+                usedUdf = extracted;
+            }
+        }
+    }
+    if (!extracted) {
+        result.status = GameLoadStatus::MissingExecutable;
+        result.detail = "Could not extract PS3_GAME/USRDIR/EBOOT.BIN or EBOOT.ELF using ISO9660 or UDF.";
         return result;
     }
     if (bytes.size() >= 4 && bytes[0] == 0x53 && bytes[1] == 0x43 &&
@@ -349,7 +365,9 @@ inline GameLoadResult LoadPs3GameIso(const std::filesystem::path& isoPath,
     result.entry = elf.entry;
     result.loadedBytes = total;
     result.status = GameLoadStatus::ReadyForPpu;
-    result.detail = "Executable extracted from ISO9660 and mapped into guest memory. This does not yet boot commercial games: encrypted SELF, relocations, firmware, LV2, SPU and RSX remain incomplete.";
+    result.detail = usedUdf
+        ? "Executable extracted from UDF and mapped into guest memory. Commercial SELF, relocations, firmware, LV2, SPU and RSX remain incomplete."
+        : "Executable extracted from ISO9660 and mapped into guest memory. Commercial SELF, relocations, firmware, LV2, SPU and RSX remain incomplete.";
     return result;
 }
 
