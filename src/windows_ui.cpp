@@ -70,6 +70,7 @@ enum Command : UINT {
 HWND g_main = nullptr, g_list = nullptr, g_status = nullptr, g_search = nullptr;
 spx3::memory::AddressSpace g_guest_memory;
 spx3::kernel::SyscallDispatcher g_syscalls;
+spx3::kernel::ProcessIdentity g_process_identity{};
 spx3::ppu::Interpreter g_ppu(g_guest_memory);
 bool g_ppu_image_loaded = false;
 std::wstring g_search_text;
@@ -714,7 +715,10 @@ void PrepareGameFolderForBoot() {
         std::filesystem::path(selected), g_guest_memory, loadedState);
     g_ppu_image_loaded = result.status == spx3::loader::GameLoadStatus::ReadyForPpu;
     if (g_ppu_image_loaded) g_ppu.state() = loadedState;
-    if (g_ppu_image_loaded) g_ppu.SetSyscallHandler(&DispatchPs3Syscall, &g_syscalls);
+    if (g_ppu_image_loaded) {
+        g_syscalls.RegisterProcessServices(g_process_identity);
+        g_ppu.SetSyscallHandler(&DispatchPs3Syscall, &g_syscalls);
+    }
     std::wstring message = L"Resultado: ";
     message += result.status == spx3::loader::GameLoadStatus::ReadyForPpu ? L"ELF carregado na memória" :
         (result.status == spx3::loader::GameLoadStatus::UnsupportedEncryptedSelf ? L"SELF criptografado não suportado" :
