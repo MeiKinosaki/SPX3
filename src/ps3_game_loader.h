@@ -114,6 +114,19 @@ inline GameLoadResult LoadPs3GameExecutable(const std::filesystem::path& selecte
         result.detail = "PT_LOAD memory requirement exceeds the remaining guest-memory commit budget.";
         return result;
     }
+    // Reserve every PT_LOAD virtual range before writing bytes. The LV2 allocator
+    // must never hand a game allocation over its executable or data segments.
+    std::vector<std::uint64_t> reservedSegments;
+    reservedSegments.reserve(image.loadSegments.size());
+    for (const auto& segment : image.loadSegments) {
+        if (!addressSpace.ReserveRange(segment.virtualAddress, segment.memorySize)) {
+            for (const auto base : reservedSegments) addressSpace.UnreserveRange(base);
+            result.status = GameLoadStatus::AddressNotMapped;
+            result.detail = "ELF PT_LOAD range overlaps an existing reservation or cannot be reserved.";
+            return result;
+        }
+        reservedSegments.push_back(segment.virtualAddress);
+    }
     // Populate PT_LOAD file data and explicitly zero each BSS tail. Chunking avoids
     // allocating a second buffer proportional to the largest segment on low-memory PCs.
     const std::vector<std::uint8_t> zeroes(64U * 1024U, 0);
@@ -121,6 +134,7 @@ inline GameLoadResult LoadPs3GameExecutable(const std::filesystem::path& selecte
         if (segment.fileSize && !addressSpace.Write(segment.virtualAddress,
                 bytes.data() + static_cast<std::size_t>(segment.fileOffset),
                 static_cast<std::size_t>(segment.fileSize))) {
+            for (const auto base : reservedSegments) addressSpace.UnreserveRange(base);
             result.status = GameLoadStatus::MemoryLimit;
             result.detail = "Guest memory commit limit prevented loading a PT_LOAD segment.";
             return result;
@@ -130,6 +144,7 @@ inline GameLoadResult LoadPs3GameExecutable(const std::filesystem::path& selecte
             const auto count = static_cast<std::size_t>(std::min<std::uint64_t>(
                 zeroes.size(), segment.memorySize - cleared));
             if (!addressSpace.Write(segment.virtualAddress + cleared, zeroes.data(), count)) {
+                for (const auto base : reservedSegments) addressSpace.UnreserveRange(base);
                 result.status = GameLoadStatus::MemoryLimit;
                 result.detail = "Guest memory commit limit prevented zero-filling a PT_LOAD BSS range.";
                 return result;
