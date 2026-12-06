@@ -844,6 +844,20 @@ int main() {
             spu.ReadLocalStore128(static_cast<std::uint32_t>(spx3::spu::kLocalStoreSize - 8),
                                   vectorOut))
             SPX3_TEST_FAIL();
+        spx3::spu::Register128 lhs{};
+        spx3::spu::Register128 rhs{};
+        lhs.bytes[0] = 0x00U; lhs.bytes[1] = 0x00U; lhs.bytes[2] = 0x00U; lhs.bytes[3] = 0x01U;
+        rhs.bytes[0] = 0x00U; rhs.bytes[1] = 0x00U; rhs.bytes[2] = 0x00U; rhs.bytes[3] = 0x02U;
+        lhs.bytes[12] = 0xFFU; lhs.bytes[13] = 0xFFU; lhs.bytes[14] = 0xFFU; lhs.bytes[15] = 0xFFU;
+        rhs.bytes[12] = 0x00U; rhs.bytes[13] = 0x00U; rhs.bytes[14] = 0x00U; rhs.bytes[15] = 0x01U;
+        spu.set_reg(1, lhs);
+        spu.set_reg(2, rhs);
+        spu.ExecuteAddWord(3, 1, 2);
+        if (spu.reg(3).bytes[3] != 0x03U || spu.reg(3).bytes[15] != 0x00U)
+            SPX3_TEST_FAIL();
+        spu.ExecuteAnd(4, 1, 2);
+        if (spu.reg(4).bytes[0] != 0x00U || spu.reg(4).bytes[3] != 0x00U)
+            SPX3_TEST_FAIL();
         spx3::spu::Register128 reg{};
         reg.bytes[0] = 0xA5U;
         reg.bytes[15] = 0x5AU;
