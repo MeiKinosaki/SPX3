@@ -108,8 +108,15 @@ inline GameLoadResult LoadPs3GameExecutable(const std::filesystem::path& selecte
         result.detail = "ELF entry point is not aligned or is not inside an executable PT_LOAD segment.";
         return result;
     }
-    // All ranges are checked before guest memory is modified. Sparse pages are zero-initialized,
-    // so PT_LOAD bytes beyond p_filesz naturally provide zero-filled BSS on a fresh address space.
+    if (total > addressSpace.MaximumCommittedBytes() -
+            std::min(addressSpace.CommittedBytes(), addressSpace.MaximumCommittedBytes())) {
+        result.status = GameLoadStatus::MemoryLimit;
+        result.detail = "PT_LOAD memory requirement exceeds the remaining guest-memory commit budget.";
+        return result;
+    }
+    // Populate PT_LOAD file data and explicitly zero each BSS tail. Chunking avoids
+    // allocating a second buffer proportional to the largest segment on low-memory PCs.
+    const std::vector<std::uint8_t> zeroes(64U * 1024U, 0);
     for (const auto& segment : image.loadSegments) {
         if (segment.fileSize && !addressSpace.Write(segment.virtualAddress,
                 bytes.data() + static_cast<std::size_t>(segment.fileOffset),
@@ -117,6 +124,17 @@ inline GameLoadResult LoadPs3GameExecutable(const std::filesystem::path& selecte
             result.status = GameLoadStatus::MemoryLimit;
             result.detail = "Guest memory commit limit prevented loading a PT_LOAD segment.";
             return result;
+        }
+        std::uint64_t cleared = segment.fileSize;
+        while (cleared < segment.memorySize) {
+            const auto count = static_cast<std::size_t>(std::min<std::uint64_t>(
+                zeroes.size(), segment.memorySize - cleared));
+            if (!addressSpace.Write(segment.virtualAddress + cleared, zeroes.data(), count)) {
+                result.status = GameLoadStatus::MemoryLimit;
+                result.detail = "Guest memory commit limit prevented zero-filling a PT_LOAD BSS range.";
+                return result;
+            }
+            cleared += count;
         }
     }
     cpuState = ppu::State{};
