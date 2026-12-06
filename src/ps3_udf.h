@@ -59,7 +59,7 @@ public:
                     fsdBlock = contentsBlock;
                     fsdPartition = contentsPartition;
                 }
-                const std::size_t maps = p + 446;
+                const std::size_t maps = p + 440;
                 std::size_t cursor = maps, end = maps + mapLength;
                 for (std::uint32_t n = 0; n < mapCount && cursor + 2 <= end; ++n) {
                     const unsigned type = sequence[cursor];
