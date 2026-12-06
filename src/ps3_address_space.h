@@ -67,13 +67,44 @@ public:
   const std::array<std::uint8_t,4>b{{static_cast<std::uint8_t>(v>>24),static_cast<std::uint8_t>(v>>16),static_cast<std::uint8_t>(v>>8),static_cast<std::uint8_t>(v)}};
   return !(a&3U)&&Write(a,b.data(),4);
  }
- std::size_t CommittedPageCount()const noexcept{return pages_.size();}
+
+ // LV2 user-memory allocation arena. Allocations are 64 KiB aligned and
+ // remain inside the currently declared 0xC0000000 guest region.
+ bool Allocate(std::uint64_t size, std::uint32_t& guestAddress) noexcept {
+  constexpr std::uint64_t arenaBegin=0xD0000000ULL, arenaEnd=0xE0000000ULL;
+  constexpr std::uint64_t granularity=64ULL*1024ULL;
+  if(!size || size>arenaEnd-arenaBegin) return false;
+  if(size>UINT64_MAX-(granularity-1)) return false;
+  const std::uint64_t rounded=(size+granularity-1)&~(granularity-1);
+  std::uint64_t candidate=arenaBegin;
+  for(const auto& item:allocations_){
+   const auto begin=item.first, end=begin+item.second;
+   if(candidate<=begin && rounded<=begin-candidate) break;
+   if(candidate<end) candidate=end;
+   candidate=(candidate+granularity-1)&~(granularity-1);
+  }
+  if(candidate>arenaEnd || rounded>arenaEnd-candidate) return false;
+  try { allocations_.emplace(candidate,rounded); } catch (...) { return false; }
+  guestAddress=static_cast<std::uint32_t>(candidate);
+  return true;
+ }
+ bool Free(std::uint64_t guestAddress) noexcept {
+  const auto it=allocations_.find(guestAddress);
+  if(it==allocations_.end()) return false;
+  const auto first=guestAddress/kPageSize;
+  const auto last=(guestAddress+it->second-1)/kPageSize;
+  for(auto page=first;page<=last;++page) pages_.erase(page);
+  allocations_.erase(it);
+  return true;
+ }
+ std::size_t AllocationCount() const noexcept { return allocations_.size(); }
+\n std::size_t CommittedPageCount()const noexcept{return pages_.size();}
  std::size_t CommittedBytes()const noexcept{return pages_.size()*kPageSize;}
  std::size_t MaximumCommittedBytes()const noexcept{return maxPages_*kPageSize;}
  const std::vector<Region>& Regions()const noexcept{return regions_;}
 private:
  std::vector<Region> regions_;
  std::unordered_map<std::uint64_t,std::array<std::uint8_t,kPageSize>> pages_;
- std::size_t maxPages_;
+ std::size_t maxPages_;\n std::unordered_map<std::uint64_t,std::uint64_t> allocations_;
 };
 }
