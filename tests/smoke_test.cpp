@@ -886,11 +886,11 @@ int main() {
             cpu.Step() != spx3::ppu::StepResult::Executed ||
             cpu.state().gpr[5] != 0x23456789ABCD0000ULL) SPX3_TEST_FAIL();
 
-        cpu.state().gpr[6] = 0xFFFFFFFFFFFFFFFFULL;
+        cpu.state().gpr[6] = 0;
         cpu.state().pc = 8;
         if (!cpu.Write32(8, md(3, 6, 8, 8, 3)) ||
             cpu.Step() != spx3::ppu::StepResult::Executed ||
-            cpu.state().gpr[6] != 0xFFFFFFFFFFFFFFFFULL) SPX3_TEST_FAIL();
+            cpu.state().gpr[6] != 0x00456789ABCDEF00ULL) SPX3_TEST_FAIL();
     }
 
     // PPC64 indexed signed-halfword loads sign-extend and update RA.
