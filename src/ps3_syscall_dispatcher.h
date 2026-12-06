@@ -36,10 +36,19 @@ public:
     static bool MemoryAllocate(ppu::State& state, void* context) noexcept {
         auto* services = static_cast<MemoryServicesContext*>(context);
         if (!services || !services->addressSpace) return false;
-        const auto size = state.gpr[3], output = state.gpr[5];
-        if (!size || !services->addressSpace->IsMapped(output, 4, memory::Access::Write)) { state.gpr[3] = kCellEinval; return true; }
+        const auto size = state.gpr[3];
+        const auto flags = state.gpr[4];
+        const auto output = state.gpr[5];
+        const std::uint64_t alignment = flags == 0x200ULL ? 0x10000ULL :
+            (flags == 0x400ULL || flags == 0 ? 0x100000ULL : 0ULL);
+        if (!alignment || !size || size % alignment != 0 ||
+            size > 0xFFFFFFFFULL ||
+            !services->addressSpace->IsMapped(output, 4, memory::Access::Write)) {
+            state.gpr[3] = kCellEinval;
+            return true;
+        }
         std::uint32_t address = 0;
-        if (!services->addressSpace->Allocate(size, address)) { state.gpr[3] = kCellEnomem; return true; }
+        if (!services->addressSpace->Allocate(size, alignment, address)) { state.gpr[3] = kCellEnomem; return true; }
         if (!services->addressSpace->Write32(output, address)) { services->addressSpace->Free(address); state.gpr[3] = kCellEinval; return true; }
         state.gpr[3] = 0;
         return true;
