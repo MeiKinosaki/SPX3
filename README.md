@@ -1,8 +1,9 @@
 # SPX3
 
-**Development milestone: v0.6b — 23% overall progress**
+**Development milestone: v0.7b — 24% overall progress**
 
-## v0.6b milestone — 23%
+## v0.7b milestone — 24%
+- Added initial SPU vector execution primitives for four 32-bit lanes (`ExecuteAddWord`) and bytewise bitwise AND (`ExecuteAnd`), with smoke tests (commits `f0d25e10` and `b0d24597`). These are direct semantic helpers, not a binary SPU instruction decoder or complete execution core.
 - Expanded SPU local-store support with 128-bit vector transfers and bounds tests (commits `892ff249` and `e3d0ebc7`); this remains state/memory scaffolding, not an instruction execution engine.
 - Added initial SPU architectural state in `src/spu_state.h`: 128 128-bit registers, aligned PC, and bounded 256 KiB local store with big-endian 32-bit access. This is state/memory scaffolding only; no SPU instruction decoder, channels, execution engine, or scheduler integration yet. Initial header-only CI passed; follow-up test commit exposed an MSVC constness compile error, corrected in commit `500712d2`, pending validation.
 - Retains the v0.3b PPU `mtspr` (DAR/DSISR) and `LMW`/`STMW` work.
