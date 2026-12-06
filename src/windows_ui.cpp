@@ -67,6 +67,9 @@ enum Command : UINT {
 };
 
 HWND g_main = nullptr, g_list = nullptr, g_status = nullptr, g_search = nullptr;
+spx3::memory::AddressSpace g_guest_memory;
+spx3::ppu::Interpreter g_ppu(g_guest_memory);
+bool g_ppu_image_loaded = false;
 std::wstring g_search_text;
 std::wstring g_last_path, g_game_folder;
 std::vector<std::wstring> g_game_paths;
@@ -699,10 +702,11 @@ void PrepareGameFolderForBoot() {
     const bool ok = SHGetPathFromIDListW(pidl, selected) != FALSE;
     CoTaskMemFree(pidl);
     if (!ok) return;
-    static spx3::memory::AddressSpace guestMemory;
-    static spx3::ppu::State ppuState{};
+    spx3::ppu::State loadedState{};
     const auto result = spx3::loader::LoadPs3GameExecutable(
-        std::filesystem::path(selected), guestMemory, ppuState);
+        std::filesystem::path(selected), g_guest_memory, loadedState);
+    g_ppu_image_loaded = result.status == spx3::loader::GameLoadStatus::ReadyForPpu;
+    if (g_ppu_image_loaded) g_ppu.state() = loadedState;
     std::wstring message = L"Resultado: ";
     message += result.status == spx3::loader::GameLoadStatus::ReadyForPpu ? L"ELF carregado na memória" :
         (result.status == spx3::loader::GameLoadStatus::UnsupportedEncryptedSelf ? L"SELF criptografado não suportado" :
@@ -771,6 +775,26 @@ void SetGraphicsBackend(spx3::graphics::Backend backend) {
     SetStatus(status.c_str());
 }
 
+void RunPpuSlice() {
+    if (!g_ppu_image_loaded) {
+        SetStatus(L"Nenhum ELF PPU carregado; SELF comercial ainda não é suportado.");
+        return;
+    }
+    const auto run = g_ppu.Run(100000);
+    wchar_t status[256]{};
+    if (run.budgetExhausted) {
+        swprintf_s(status, L"PPU executou %llu instruções; PC=0x%llX. Pressione Iniciar para continuar.",
+            static_cast<unsigned long long>(run.instructions),
+            static_cast<unsigned long long>(run.stopPc));
+    } else {
+        const wchar_t* reason = run.stopReason == spx3::ppu::StepResult::InvalidInstruction ? L"instrução inválida" :
+            (run.stopReason == spx3::ppu::StepResult::Exception ? L"exceção PPU" : L"CPU parada");
+        swprintf_s(status, L"PPU parou: %s após %llu instruções; PC=0x%llX.",
+            reason, static_cast<unsigned long long>(run.instructions),
+            static_cast<unsigned long long>(run.stopPc));
+    }
+    SetStatus(status);
+}
 void HandleCommand(UINT id) {
     switch (id) {
     case CMD_BOOT_GAME: PrepareGameFolderForBoot(); break;
@@ -779,7 +803,8 @@ void HandleCommand(UINT id) {
     case CMD_INSTALL_PKG: NotReady(L"Instalador PKG"); break;
     case CMD_INSTALL_FIRMWARE: NotReady(L"Instalador de firmware"); break;
     case CMD_EXIT: DestroyWindow(g_main); break;
-    case CMD_START: case CMD_PAUSE: case CMD_STOP: case CMD_RESTART: NotReady(L"Controles de execução"); break;
+    case CMD_START: RunPpuSlice(); break;
+    case CMD_PAUSE: case CMD_STOP: case CMD_RESTART: NotReady(L"Controles de execução"); break;
     case CMD_CPU_SETTINGS: case CMD_GPU_SETTINGS: case CMD_AUDIO_SETTINGS:
     case CMD_IO_SETTINGS: case CMD_SYSTEM_SETTINGS: case CMD_GRAPHICS_SETTINGS:
     case CMD_INPUT_SETTINGS: case CMD_GUI_SETTINGS: case CMD_SHORTCUTS:
