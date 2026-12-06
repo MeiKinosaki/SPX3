@@ -1,11 +1,14 @@
 #pragma once
-#include "ppu_interpreter.h"\n#include "ps3_address_space.h"
+#include "ppu_interpreter.h"
+#include "ps3_address_space.h"
 #include <cstddef>
 #include <cstdint>
 #include <unordered_map>
 
 namespace spx3::kernel {
-constexpr std::uint64_t kCellEnosys = 0x80010003ULL;\nconstexpr std::uint64_t kCellEinval = 0x80010002ULL;\nconstexpr std::uint64_t kCellEnomem = 0x80010004ULL;
+constexpr std::uint64_t kCellEnosys = 0x80010003ULL;
+constexpr std::uint64_t kCellEinval = 0x80010002ULL;
+constexpr std::uint64_t kCellEnomem = 0x80010004ULL;
 
 // The dispatcher deliberately registers only services with implemented semantics.
 // Unknown LV2 syscall IDs return CELL_ENOSYS; they are never reported as successful.
@@ -14,7 +17,9 @@ struct ProcessIdentity {
     std::uint32_t parentProcessId = 0;
 };
 
-struct MemoryServicesContext { memory::AddressSpace* addressSpace = nullptr; };\n\nclass SyscallDispatcher {
+struct MemoryServicesContext { memory::AddressSpace* addressSpace = nullptr; };
+
+class SyscallDispatcher {
 public:
     static bool ProcessGetPid(ppu::State& state, void* context) noexcept {
         const auto* identity = static_cast<const ProcessIdentity*>(context);
