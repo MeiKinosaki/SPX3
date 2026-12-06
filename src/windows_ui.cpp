@@ -26,7 +26,7 @@
 #include <winhttp.h>
 #include <thread>
 #include <atomic>
-#include <utility>
+#include <utility>\n#include <filesystem>
 #include "param_sfo.h"
 #include "ps3_iso.h"
 #include "ps3_iso_metadata.h"
@@ -34,6 +34,7 @@
 #include "performance_settings.h"
 #include "game_format.h"
 #include "graphics_backend.h"
+#include "ps3_game_loader.h"
 
 #pragma comment(lib, "comctl32.lib")
 #pragma comment(lib, "comdlg32.lib")
@@ -686,6 +687,42 @@ HMENU MakeMenuBar() {
     AppendMenuW(bar, MF_POPUP, reinterpret_cast<UINT_PTR>(help), L"Ajuda");
     return bar;
 }
+void PrepareGameFolderForBoot() {
+    BROWSEINFOW browse{};
+    browse.hwndOwner = g_main;
+    browse.lpszTitle = L"Selecione a pasta do jogo PS3 (contendo PS3_GAME)";
+    browse.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE;
+    PIDLIST_ABSOLUTE pidl = SHBrowseForFolderW(&browse);
+    if (!pidl) return;
+    wchar_t selected[MAX_PATH]{};
+    const bool ok = SHGetPathFromIDListW(pidl, selected) != FALSE;
+    CoTaskMemFree(pidl);
+    if (!ok) return;
+    static spx3::memory::AddressSpace guestMemory;
+    static spx3::ppu::State ppuState{};
+    const auto result = spx3::loader::LoadPs3GameExecutable(
+        std::filesystem::path(selected), guestMemory, ppuState);
+    std::wstring message = L"Resultado: ";
+    message += result.status == spx3::loader::GameLoadStatus::ReadyForPpu ? L"ELF carregado na memória" :
+        (result.status == spx3::loader::GameLoadStatus::UnsupportedEncryptedSelf ? L"SELF criptografado não suportado" :
+        (result.status == spx3::loader::GameLoadStatus::MissingExecutable ? L"EBOOT não encontrado" :
+        L"Falha ao preparar executável"));
+    message += L"\n\n";
+    message += Utf8ToWide(result.detail);
+    if (result.status == spx3::loader::GameLoadStatus::ReadyForPpu) {
+        message += L"\nEntry point: 0x";
+        wchar_t address[32]{};
+        swprintf_s(address, L"%llX", static_cast<unsigned long long>(result.entry));
+        message += address;
+        message += L"\nBytes de segmentos: ";
+        message += std::to_wstring(result.loadedBytes);
+    }
+    MessageBoxW(g_main, message.c_str(), L"SPX3 - carregamento integrado", MB_OK |
+        (result.status == spx3::loader::GameLoadStatus::ReadyForPpu ? MB_ICONINFORMATION : MB_ICONWARNING));
+    SetStatus(result.status == spx3::loader::GameLoadStatus::ReadyForPpu
+        ? L"ELF carregado e PPU posicionada no entry point; execução contínua ainda não implementada."
+        : L"Jogo não inicializado. Consulte o motivo do carregamento.");
+}
 void OpenGameFile() {
     wchar_t path[MAX_PATH] = {};
     OPENFILENAMEW ofn{};
@@ -735,7 +772,7 @@ void SetGraphicsBackend(spx3::graphics::Backend backend) {
 
 void HandleCommand(UINT id) {
     switch (id) {
-    case CMD_BOOT_GAME: case CMD_BOOT_ISO: OpenGameFile(); break;
+    case CMD_BOOT_GAME: PrepareGameFolderForBoot(); break;\n    case CMD_BOOT_ISO: OpenGameFile(); break;
     case CMD_ADD_GAME_FOLDER: AddGameFolder(); break;
     case CMD_INSTALL_PKG: NotReady(L"Instalador PKG"); break;
     case CMD_INSTALL_FIRMWARE: NotReady(L"Instalador de firmware"); break;
