@@ -874,7 +874,7 @@ int main() {
             return (30U << 26U) | (rs << 21U) | (ra << 16U) |
                    ((sh & 31U) << 11U) | ((mb & 31U) << 6U) |
                    ((xo & 7U) << 2U) | ((sh & 32U) >> 4U) |
-                   ((mb & 32U) >> 1U) | (record ? 1U : 0U);
+                   (mb & 32U) | (record ? 1U : 0U);
         };
         cpu.state().gpr[3] = 0x8123456789ABCDEFULL;
         if (!cpu.Write32(0, md(3, 4, 8, 8, 0)) ||
