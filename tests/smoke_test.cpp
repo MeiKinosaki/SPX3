@@ -5,6 +5,7 @@
 #include "ps3_address_space.h"
 #include "ppu_interpreter.h"
 #include "spu_state.h"
+#include "self_container.h"
 #include "rsx_command_processor.h"
 #include "performance_settings.h"
 #include "game_format.h"
@@ -64,6 +65,54 @@ std::vector<unsigned char> MakeFixture() {
 }
 int main() {
 #define SPX3_TEST_FAIL() do { std::fprintf(stderr, "SMOKE_FAIL line %d\\n", __LINE__); return EXIT_FAILURE; } while (false)
+    // Plaintext debug SELF reconstruction fixture (not a retail/decryption test).
+    {
+        std::vector<std::uint8_t> self(268U, 0);
+        auto be16 = [&self](std::size_t p, std::uint16_t v) {
+            self[p] = static_cast<std::uint8_t>(v >> 8U);
+            self[p + 1] = static_cast<std::uint8_t>(v);
+        };
+        auto be32 = [&self](std::size_t p, std::uint32_t v) {
+            for (unsigned i = 0; i < 4; ++i)
+                self[p + i] = static_cast<std::uint8_t>(v >> ((3U - i) * 8U));
+        };
+        auto be64 = [&self](std::size_t p, std::uint64_t v) {
+            for (unsigned i = 0; i < 8; ++i)
+                self[p + i] = static_cast<std::uint8_t>(v >> ((7U - i) * 8U));
+        };
+        self[0]='S'; self[1]='C'; self[2]='E'; self[3]=0;
+        be16(8, 0x8000U); // Debug/fSELF marker.
+        be64(16, 264U); be64(24, 268U);
+        be64(32, 1U);       // ext header version
+        be64(40, 0U);       // program identification header
+        be64(48, 112U);     // embedded ELF header
+        be64(56, 176U);     // SELF program header table
+        be64(64, 0U);       // section header table
+        be64(72, 232U);     // segment extension table
+        // ELF64 PPC64 big-endian ET_EXEC header.
+        self[112]=0x7f; self[113]='E'; self[114]='L'; self[115]='F';
+        self[116]=2; self[117]=2; self[118]=1;
+        be16(128, 2); be16(130, 21); be32(132, 1);
+        be64(136, 0x1000); be64(144, 64); be64(152, 0);
+        be16(164, 64); be16(166, 56); be16(168, 1);
+        // One executable PT_LOAD, data reconstructed at ELF file offset 0x1000.
+        be32(176, 1); be32(180, 1); be64(184, 0x1000);
+        be64(192, 0x1000); be64(200, 0x1000);
+        be64(208, 4); be64(216, 4); be64(224, 0x1000);
+        be64(232, 264); be64(240, 4); be32(248, 1); be32(252, 0); be64(256, 0);
+        self[264]=0x60; self[265]=0x00; self[266]=0x00; self[267]=0x00;
+        const auto rebuilt = spx3::loader::ReconstructDebugSelfElf(self);
+        if (rebuilt.status != spx3::loader::SelfParseStatus::Ready ||
+            rebuilt.entry != 0x1000 || rebuilt.loadedBytes != 4 ||
+            rebuilt.elf.size() != 0x1004 || rebuilt.elf[0x1000] != 0x60)
+            SPX3_TEST_FAIL();
+        auto retail = self;
+        retail[8]=0; retail[9]=0;
+        const auto rejected = spx3::loader::ReconstructDebugSelfElf(retail);
+        if (rejected.status != spx3::loader::SelfParseStatus::RetailEncrypted)
+            SPX3_TEST_FAIL();
+    }
+
     // Low-memory policy boundaries and overflow-safe image dimension checks.
     if (!spx3::memory::IsWithinLimit(spx3::memory::kMaxIsoReadBytes, spx3::memory::kMaxIsoReadBytes)) SPX3_TEST_FAIL();
     if (spx3::memory::IsWithinLimit(spx3::memory::kMaxIsoReadBytes + 1, spx3::memory::kMaxIsoReadBytes)) SPX3_TEST_FAIL();
