@@ -44,12 +44,27 @@ inline bool ParsePpuElf64(const std::vector<std::uint8_t>& bytes, Elf64Image& ou
         Elf64Segment seg;
         seg.flags=Be32(p+4); seg.fileOffset=Be64(p+8); seg.virtualAddress=Be64(p+16);
         seg.fileSize=Be64(p+32); seg.memorySize=Be64(p+40); seg.alignment=Be64(p+48);
-        if(seg.fileSize>seg.memorySize || seg.fileOffset>bytes.size() ||
-           seg.fileSize>bytes.size()-seg.fileOffset ||
-           seg.virtualAddress>std::numeric_limits<std::uint64_t>::max()-seg.memorySize) return false;
+        if (seg.fileSize > seg.memorySize || seg.fileOffset > bytes.size() ||
+            seg.fileSize > bytes.size() - seg.fileOffset ||
+            seg.virtualAddress > std::numeric_limits<std::uint64_t>::max() - seg.memorySize)
+            return false;
+        // ELF p_align must be 0/1 or a power of two, and PT_LOAD file/virtual
+        // offsets must be congruent at that alignment.
+        if (seg.alignment > 1U) {
+            if ((seg.alignment & (seg.alignment - 1U)) != 0U ||
+                (seg.virtualAddress % seg.alignment) != (seg.fileOffset % seg.alignment))
+                return false;
+        }
+        if (seg.memorySize == 0U) continue;
+        const auto newEnd = seg.virtualAddress + seg.memorySize;
+        for (const auto& prior : parsed.loadSegments) {
+            const auto priorEnd = prior.virtualAddress + prior.memorySize;
+            if (seg.virtualAddress < priorEnd && prior.virtualAddress < newEnd)
+                return false;
+        }
         parsed.loadSegments.push_back(seg);
     }
-    if(parsed.loadSegments.empty()) return false;
+    if (parsed.loadSegments.empty()) return false;
     out=static_cast<Elf64Image&&>(parsed);
     return true;
 }
