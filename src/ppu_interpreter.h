@@ -456,11 +456,13 @@ public:
             if (xo > 3U) return StepResult::InvalidInstruction;
             const unsigned shift = ((op >> 11) & 31U) | ((op & 2U) << 4U);
             const unsigned maskBegin = ((op >> 6) & 31U) | ((op & 0x20U) << 1U);
-            const unsigned maskEnd = xo == 1U ? maskBegin : (xo == 2U ? ((63U - shift) & 63U) : 63U);
+            const unsigned effectiveBegin = xo == 1U ? 0U : maskBegin;
+            const unsigned maskEnd = xo == 1U ? maskBegin :
+                ((xo == 2U || xo == 3U) ? ((63U - shift) & 63U) : 63U);
             const std::uint64_t rotated = shift
                 ? ((state_.gpr[rt] << shift) | (state_.gpr[rt] >> (64U - shift)))
                 : state_.gpr[rt];
-            const std::uint64_t mask = Mask64(maskBegin, maskEnd);
+            const std::uint64_t mask = Mask64(effectiveBegin, maskEnd);
             if (xo == 3U) state_.gpr[ra] = (state_.gpr[ra] & ~mask) | (rotated & mask);
             else state_.gpr[ra] = rotated & mask;
             if (op & 1U) SetCrField(0, state_.gpr[ra], 0, true);
