@@ -858,6 +858,15 @@ int main() {
         spu.ExecuteAnd(4, 1, 2);
         if (spu.reg(4).bytes[0] != 0x00U || spu.reg(4).bytes[3] != 0x00U)
             SPX3_TEST_FAIL();
+        spu.ExecuteSubWord(5, 1, 2);
+        if (spu.reg(5).bytes[3] != 0xFFU || spu.reg(5).bytes[15] != 0xFEU)
+            SPX3_TEST_FAIL();
+        spu.ExecuteOr(6, 1, 2);
+        if (spu.reg(6).bytes[3] != 0x03U)
+            SPX3_TEST_FAIL();
+        spu.ExecuteXor(7, 1, 2);
+        if (spu.reg(7).bytes[3] != 0x03U)
+            SPX3_TEST_FAIL();
         spx3::spu::Register128 reg{};
         reg.bytes[0] = 0xA5U;
         reg.bytes[15] = 0x5AU;
