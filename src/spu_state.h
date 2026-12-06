@@ -64,6 +64,49 @@ public:
         registers_[target % kRegisterCount] = result;
     }
 
+    void ExecuteSubWord(std::size_t target, std::size_t lhs, std::size_t rhs) noexcept {
+        Register128 result{};
+        const auto& a = registers_[lhs % kRegisterCount];
+        const auto& b = registers_[rhs % kRegisterCount];
+        for (std::size_t lane = 0; lane < 4; ++lane) {
+            const std::size_t offset = lane * 4;
+            const std::uint32_t av =
+                (static_cast<std::uint32_t>(a.bytes[offset]) << 24U) |
+                (static_cast<std::uint32_t>(a.bytes[offset + 1]) << 16U) |
+                (static_cast<std::uint32_t>(a.bytes[offset + 2]) << 8U) |
+                static_cast<std::uint32_t>(a.bytes[offset + 3]);
+            const std::uint32_t bv =
+                (static_cast<std::uint32_t>(b.bytes[offset]) << 24U) |
+                (static_cast<std::uint32_t>(b.bytes[offset + 1]) << 16U) |
+                (static_cast<std::uint32_t>(b.bytes[offset + 2]) << 8U) |
+                static_cast<std::uint32_t>(b.bytes[offset + 3]);
+            const std::uint32_t difference = av - bv;
+            result.bytes[offset] = static_cast<std::uint8_t>(difference >> 24U);
+            result.bytes[offset + 1] = static_cast<std::uint8_t>(difference >> 16U);
+            result.bytes[offset + 2] = static_cast<std::uint8_t>(difference >> 8U);
+            result.bytes[offset + 3] = static_cast<std::uint8_t>(difference);
+        }
+        registers_[target % kRegisterCount] = result;
+    }
+
+    void ExecuteOr(std::size_t target, std::size_t lhs, std::size_t rhs) noexcept {
+        Register128 result{};
+        const auto& a = registers_[lhs % kRegisterCount];
+        const auto& b = registers_[rhs % kRegisterCount];
+        for (std::size_t i = 0; i < kRegisterBytes; ++i)
+            result.bytes[i] = static_cast<std::uint8_t>(a.bytes[i] | b.bytes[i]);
+        registers_[target % kRegisterCount] = result;
+    }
+
+    void ExecuteXor(std::size_t target, std::size_t lhs, std::size_t rhs) noexcept {
+        Register128 result{};
+        const auto& a = registers_[lhs % kRegisterCount];
+        const auto& b = registers_[rhs % kRegisterCount];
+        for (std::size_t i = 0; i < kRegisterBytes; ++i)
+            result.bytes[i] = static_cast<std::uint8_t>(a.bytes[i] ^ b.bytes[i]);
+        registers_[target % kRegisterCount] = result;
+    }
+
     bool ReadLocalStore(std::uint32_t address, void* output, std::size_t size) const noexcept {
         if (output == nullptr || size == 0 || address > kLocalStoreSize ||
             size > kLocalStoreSize - address) return false;
