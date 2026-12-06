@@ -455,7 +455,7 @@ public:
             const unsigned xo = (op >> 2) & 7U;
             if (xo > 3U) return StepResult::InvalidInstruction;
             const unsigned shift = ((op >> 11) & 31U) | ((op & 2U) << 4U);
-            const unsigned maskBegin = ((op >> 6) & 31U) | ((op & 0x20U) << 1U);
+            const unsigned maskBegin = ((op >> 6) & 31U) | (op & 0x20U);
             const unsigned effectiveBegin = xo == 1U ? 0U : maskBegin;
             const unsigned maskEnd = xo == 1U ? maskBegin :
                 ((xo == 2U || xo == 3U) ? ((63U - shift) & 63U) : 63U);
