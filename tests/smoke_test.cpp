@@ -866,6 +866,53 @@ int main() {
             SPX3_TEST_FAIL();
     }
 
+    // PPC64 MD rotate-doubleword forms: rldicl, rldicr and rldimi.
+    {
+        spx3::ppu::Interpreter cpu(128);
+        auto md = [](unsigned rs, unsigned ra, unsigned sh, unsigned mb,
+                     unsigned xo, bool record = false) {
+            return (30U << 26U) | (rs << 21U) | (ra << 16U) |
+                   ((sh & 31U) << 11U) | ((mb & 31U) << 6U) |
+                   ((xo & 7U) << 2U) | ((sh & 32U) >> 4U) |
+                   ((mb & 32U) >> 1U) | (record ? 1U : 0U);
+        };
+        cpu.state().gpr[3] = 0x8123456789ABCDEFULL;
+        if (!cpu.Write32(0, md(3, 4, 8, 8, 0)) ||
+            cpu.Step() != spx3::ppu::StepResult::Executed ||
+            cpu.state().gpr[4] != 0x23456789ABCDEF00ULL) SPX3_TEST_FAIL();
+
+        cpu.state().pc = 4;
+        if (!cpu.Write32(4, md(3, 5, 8, 47, 1)) ||
+            cpu.Step() != spx3::ppu::StepResult::Executed ||
+            cpu.state().gpr[5] != 0x8123456789AB0000ULL) SPX3_TEST_FAIL();
+
+        cpu.state().gpr[6] = 0xFFFFFFFFFFFFFFFFULL;
+        cpu.state().pc = 8;
+        if (!cpu.Write32(8, md(3, 6, 8, 8, 3)) ||
+            cpu.Step() != spx3::ppu::StepResult::Executed ||
+            cpu.state().gpr[6] != 0xFFFFFFFFFFFFFFFFULL) SPX3_TEST_FAIL();
+    }
+
+    // PPC64 indexed signed-halfword loads sign-extend and update RA.
+    {
+        spx3::ppu::Interpreter cpu(128);
+        cpu.memory()[0x40] = 0x80;
+        cpu.memory()[0x41] = 0x01;
+        cpu.state().gpr[8] = 0x40;
+        const std::uint32_t lha = (31U << 26U) | (4U << 21U) |
+                                  (8U << 16U) | (9U << 11U) | (343U << 1U);
+        const std::uint32_t lhau = (31U << 26U) | (5U << 21U) |
+                                   (8U << 16U) | (9U << 11U) | (375U << 1U);
+        if (!cpu.Write32(0, lha) || !cpu.Write32(4, lhau) ||
+            cpu.Step() != spx3::ppu::StepResult::Executed ||
+            cpu.state().gpr[4] != 0xFFFFFFFFFFFF8001ULL) SPX3_TEST_FAIL();
+        cpu.state().gpr[9] = 2;
+        cpu.state().pc = 4;
+        if (cpu.Step() != spx3::ppu::StepResult::Executed ||
+            cpu.state().gpr[5] != 0xFFFFFFFFFFFF8001ULL ||
+            cpu.state().gpr[8] != 0x42ULL) SPX3_TEST_FAIL();
+    }
+
     // SPU architectural state and bounded 256 KiB local store.
     {
         spx3::spu::State spu;
