@@ -36,6 +36,7 @@
 #include "game_format.h"
 #include "graphics_backend.h"
 #include "ps3_game_loader.h"
+#include "ps3_syscall_dispatcher.h"
 
 #pragma comment(lib, "comctl32.lib")
 #pragma comment(lib, "comdlg32.lib")
@@ -68,6 +69,7 @@ enum Command : UINT {
 
 HWND g_main = nullptr, g_list = nullptr, g_status = nullptr, g_search = nullptr;
 spx3::memory::AddressSpace g_guest_memory;
+spx3::kernel::SyscallDispatcher g_syscalls;
 spx3::ppu::Interpreter g_ppu(g_guest_memory);
 bool g_ppu_image_loaded = false;
 std::wstring g_search_text;
@@ -86,6 +88,11 @@ std::atomic<bool> g_cover_download_busy{ false };
 std::wstring g_cover_download_temp, g_cover_download_final;
 constexpr int kCoverWidth = 128;
 constexpr int kCoverHeight = 176;
+
+bool DispatchPs3Syscall(spx3::ppu::State& state, void* context) noexcept {
+    auto* dispatcher = static_cast<spx3::kernel::SyscallDispatcher*>(context);
+    return dispatcher && dispatcher->Dispatch(state);
+}
 
 void SetStatus(const wchar_t* message) {
     if (g_status) SetWindowTextW(g_status, message);
@@ -707,6 +714,7 @@ void PrepareGameFolderForBoot() {
         std::filesystem::path(selected), g_guest_memory, loadedState);
     g_ppu_image_loaded = result.status == spx3::loader::GameLoadStatus::ReadyForPpu;
     if (g_ppu_image_loaded) g_ppu.state() = loadedState;
+    if (g_ppu_image_loaded) g_ppu.SetSyscallHandler(&DispatchPs3Syscall, &g_syscalls);
     std::wstring message = L"Resultado: ";
     message += result.status == spx3::loader::GameLoadStatus::ReadyForPpu ? L"ELF carregado na memória" :
         (result.status == spx3::loader::GameLoadStatus::UnsupportedEncryptedSelf ? L"SELF criptografado não suportado" :
