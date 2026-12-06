@@ -521,6 +521,27 @@ public:
         default: return StepResult::InvalidInstruction;
         }
     }
+    struct RunResult {
+        std::uint64_t instructions = 0;
+        StepResult stopReason = StepResult::Executed;
+        std::uint64_t stopPc = 0;
+        bool budgetExhausted = false;
+    };
+    // Executes the existing decoded PPU core against the same shared guest
+    // address space used by the executable loader. This is a bounded CPU
+    // execution primitive, not a complete PS3 scheduler or game-boot claim.
+    RunResult Run(std::uint64_t instructionBudget) noexcept {
+        RunResult result;
+        while (result.instructions < instructionBudget) {
+            result.stopPc = state_.pc;
+            result.stopReason = Step();
+            if (result.stopReason != StepResult::Executed) return result;
+            ++result.instructions;
+        }
+        result.stopPc = state_.pc;
+        result.budgetExhausted = true;
+        return result;
+    }
 private:
     State state_{};
     std::vector<std::uint8_t> memory_;
