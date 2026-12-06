@@ -2,7 +2,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <utility>
+#include <utility>\n#include <map>
 #include <unordered_map>
 #include <vector>
 namespace spx3::memory {
@@ -71,7 +71,7 @@ public:
  // LV2 user-memory allocation arena. Allocations are 64 KiB aligned and
  // remain inside the currently declared 0xC0000000 guest region.
  bool Allocate(std::uint64_t size, std::uint32_t& guestAddress) noexcept {
-  constexpr std::uint64_t arenaBegin=0xD0000000ULL, arenaEnd=0xE0000000ULL;
+  constexpr std::uint64_t arenaBegin=0xC0000000ULL, arenaEnd=0xD0000000ULL;
   constexpr std::uint64_t granularity=64ULL*1024ULL;
   if(!size || size>arenaEnd-arenaBegin) return false;
   if(size>UINT64_MAX-(granularity-1)) return false;
@@ -105,6 +105,6 @@ public:
 private:
  std::vector<Region> regions_;
  std::unordered_map<std::uint64_t,std::array<std::uint8_t,kPageSize>> pages_;
- std::size_t maxPages_;\n std::unordered_map<std::uint64_t,std::uint64_t> allocations_;
+ std::size_t maxPages_;\n std::map<std::uint64_t,std::uint64_t> allocations_;
 };
 }
