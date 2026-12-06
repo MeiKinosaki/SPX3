@@ -762,19 +762,17 @@ void OpenGameFile() {
     g_last_path = path;
     const std::filesystem::path selected(path);
     const auto extension = selected.extension().wstring();
-    if (_wcsicmp(extension.c_str(), L".elf") != 0 &&
-        _wcsicmp(extension.c_str(), L".self") != 0 &&
-        _wcsicmp(extension.c_str(), L".bin") != 0) {
-        const auto inspection = InspectIsoFile(selected.wstring());
-        std::wstring message = L"Imagem ISO selecionada. ";
-        message += Utf8ToWide(inspection.detail);
-        message += L"\nA montagem do sistema de arquivos e o boot da ISO ainda não estão integrados.";
-        MessageBoxW(g_main, message.c_str(), L"SPX3 - imagem de disco", MB_OK | MB_ICONINFORMATION);
-        SetStatus(L"ISO reconhecida para inspeção; montagem e inicialização ainda pendentes.");
+    const bool isExecutable = _wcsicmp(extension.c_str(), L".elf") == 0 ||
+        _wcsicmp(extension.c_str(), L".self") == 0 || _wcsicmp(extension.c_str(), L".bin") == 0;
+    const bool isIso = _wcsicmp(extension.c_str(), L".iso") == 0;
+    if (!isExecutable && !isIso) {
+        SetStatus(L"Formato não suportado para carregamento direto.");
         return;
     }
     spx3::ppu::State loadedState{};
-    const auto result = spx3::loader::LoadPs3GameExecutable(selected, g_guest_memory, loadedState);
+    const auto result = isIso
+        ? spx3::loader::LoadPs3GameIso(selected, g_guest_memory, loadedState)
+        : spx3::loader::LoadPs3GameExecutable(selected, g_guest_memory, loadedState);
     g_ppu_image_loaded = result.status == spx3::loader::GameLoadStatus::ReadyForPpu;
     KillTimer(g_main, 2);
     g_ppu_running = false;
