@@ -2,7 +2,8 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <utility>\n#include <map>
+#include <utility>
+#include <map>
 #include <unordered_map>
 #include <vector>
 namespace spx3::memory {
@@ -98,13 +99,15 @@ public:
   return true;
  }
  std::size_t AllocationCount() const noexcept { return allocations_.size(); }
-\n std::size_t CommittedPageCount()const noexcept{return pages_.size();}
+
+ std::size_t CommittedPageCount()const noexcept{return pages_.size();}
  std::size_t CommittedBytes()const noexcept{return pages_.size()*kPageSize;}
  std::size_t MaximumCommittedBytes()const noexcept{return maxPages_*kPageSize;}
  const std::vector<Region>& Regions()const noexcept{return regions_;}
 private:
  std::vector<Region> regions_;
  std::unordered_map<std::uint64_t,std::array<std::uint8_t,kPageSize>> pages_;
- std::size_t maxPages_;\n std::map<std::uint64_t,std::uint64_t> allocations_;
+ std::size_t maxPages_;
+ std::map<std::uint64_t,std::uint64_t> allocations_;
 };
 }
