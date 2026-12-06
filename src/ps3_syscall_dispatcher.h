@@ -1,11 +1,11 @@
 #pragma once
-#include "ppu_interpreter.h"
+#include "ppu_interpreter.h"\n#include "ps3_address_space.h"
 #include <cstddef>
 #include <cstdint>
 #include <unordered_map>
 
 namespace spx3::kernel {
-constexpr std::uint64_t kCellEnosys = 0x80010003ULL;
+constexpr std::uint64_t kCellEnosys = 0x80010003ULL;\nconstexpr std::uint64_t kCellEinval = 0x80010002ULL;\nconstexpr std::uint64_t kCellEnomem = 0x80010004ULL;
 
 // The dispatcher deliberately registers only services with implemented semantics.
 // Unknown LV2 syscall IDs return CELL_ENOSYS; they are never reported as successful.
@@ -14,7 +14,7 @@ struct ProcessIdentity {
     std::uint32_t parentProcessId = 0;
 };
 
-class SyscallDispatcher {
+struct MemoryServicesContext { memory::AddressSpace* addressSpace = nullptr; };\n\nclass SyscallDispatcher {
 public:
     static bool ProcessGetPid(ppu::State& state, void* context) noexcept {
         const auto* identity = static_cast<const ProcessIdentity*>(context);
@@ -27,6 +27,26 @@ public:
         if (!identity) return false;
         state.gpr[3] = identity->parentProcessId;
         return true;
+    }
+    static bool MemoryAllocate(ppu::State& state, void* context) noexcept {
+        auto* services = static_cast<MemoryServicesContext*>(context);
+        if (!services || !services->addressSpace) return false;
+        const auto size = state.gpr[3], output = state.gpr[5];
+        if (!size || !services->addressSpace->IsMapped(output, 4, memory::Access::Write)) { state.gpr[3] = kCellEinval; return true; }
+        std::uint32_t address = 0;
+        if (!services->addressSpace->Allocate(size, address)) { state.gpr[3] = kCellEnomem; return true; }
+        if (!services->addressSpace->Write32(output, address)) { services->addressSpace->Free(address); state.gpr[3] = kCellEinval; return true; }
+        state.gpr[3] = 0;
+        return true;
+    }
+    static bool MemoryFree(ppu::State& state, void* context) noexcept {
+        auto* services = static_cast<MemoryServicesContext*>(context);
+        if (!services || !services->addressSpace) return false;
+        state.gpr[3] = services->addressSpace->Free(state.gpr[3]) ? 0 : kCellEinval;
+        return true;
+    }
+    bool RegisterMemoryServices(MemoryServicesContext& context) {
+        return Register(348, &MemoryAllocate, &context) && Register(349, &MemoryFree, &context);
     }
     bool RegisterProcessServices(ProcessIdentity& identity) {
         return Register(1, &ProcessGetPid, &identity) &&
