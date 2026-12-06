@@ -67,7 +67,7 @@ inline bool InitializePpuProcessContext(memory::AddressSpace& addressSpace,
     std::vector<std::uint8_t> argumentBytes(argument.begin(), argument.end());
     argumentBytes.push_back(0);
     if (!addressSpace.Write(argumentAddress, argumentBytes.data(), argumentBytes.size()) ||
-        !write64(stackPointer, 1) ||
+        !write64(stackPointer, 0) ||
         !write64(stackPointer + 8, argumentAddress) ||
         !write64(stackPointer + 16, 0) ||
         !write64(stackPointer + 24, 0) ||
