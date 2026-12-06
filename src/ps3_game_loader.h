@@ -38,6 +38,53 @@ inline bool ReadExecutableFile(const std::filesystem::path& path,
     file.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
     return file.good() || file.gcount() == static_cast<std::streamsize>(bytes.size());
 }
+
+inline bool InitializePpuProcessContext(memory::AddressSpace& addressSpace,
+                                        ppu::State& state,
+                                        const std::filesystem::path& executable,
+                                        std::uint64_t entry) {
+    constexpr std::uint64_t stackSize = 1024ULL * 1024ULL;
+    std::uint32_t stackBase32 = 0;
+    if (!addressSpace.Allocate(stackSize, stackSize, stackBase32)) return false;
+    const std::uint64_t stackBase = stackBase32;
+    const std::uint64_t stackTop = stackBase + stackSize;
+    const std::string argument = executable.filename().u8string();
+    if (argument.empty() || argument.size() > 4096) {
+        addressSpace.Free(stackBase);
+        return false;
+    }
+    const std::uint64_t argumentAddress = stackTop - 4096;
+    const std::uint64_t stackPointer = (argumentAddress - 64ULL) & ~15ULL;
+    const auto write64 = [&addressSpace](std::uint64_t address, std::uint64_t value) {
+        const std::uint8_t bytes[8] = {
+            static_cast<std::uint8_t>(value >> 56), static_cast<std::uint8_t>(value >> 48),
+            static_cast<std::uint8_t>(value >> 40), static_cast<std::uint8_t>(value >> 32),
+            static_cast<std::uint8_t>(value >> 24), static_cast<std::uint8_t>(value >> 16),
+            static_cast<std::uint8_t>(value >> 8), static_cast<std::uint8_t>(value)
+        };
+        return addressSpace.Write(address, bytes, sizeof(bytes));
+    };
+    std::vector<std::uint8_t> argumentBytes(argument.begin(), argument.end());
+    argumentBytes.push_back(0);
+    if (!addressSpace.Write(argumentAddress, argumentBytes.data(), argumentBytes.size()) ||
+        !write64(stackPointer, 1) ||
+        !write64(stackPointer + 8, argumentAddress) ||
+        !write64(stackPointer + 16, 0) ||
+        !write64(stackPointer + 24, 0) ||
+        !write64(stackPointer + 32, 0) ||
+        !write64(stackPointer + 40, 0)) {
+        addressSpace.Free(stackBase);
+        return false;
+    }
+    state = ppu::State{};
+    state.pc = entry;
+    state.gpr[1] = stackPointer;
+    state.gpr[3] = 1;
+    state.gpr[4] = stackPointer + 8;
+    state.gpr[5] = stackPointer + 24;
+    state.lr = 0;
+    return true;
+}
 inline GameLoadResult LoadPs3GameExecutable(const std::filesystem::path& selectedPath,
                                              memory::AddressSpace& addressSpace,
                                              ppu::State& cpuState) {
@@ -158,8 +205,12 @@ inline GameLoadResult LoadPs3GameExecutable(const std::filesystem::path& selecte
             cleared += count;
         }
     }
-    cpuState = ppu::State{};
-    cpuState.pc = image.entry;
+    if (!InitializePpuProcessContext(addressSpace, cpuState, result.executable, image.entry)) {
+        for (const auto base : reservedSegments) addressSpace.UnreserveRange(base);
+        result.status = GameLoadStatus::MemoryLimit;
+        result.detail = "Unable to allocate and construct the PPU process initial stack.";
+        return result;
+    }
     result.entry = image.entry;
     result.loadedBytes = total;
     result.status = GameLoadStatus::ReadyForPpu;
@@ -289,8 +340,12 @@ inline GameLoadResult LoadPs3GameIso(const std::filesystem::path& isoPath,
             cleared += count;
         }
     }
-    cpuState = ppu::State{};
-    cpuState.pc = elf.entry;
+    if (!InitializePpuProcessContext(addressSpace, cpuState, result.executable, elf.entry)) {
+        for (auto base : reservations) addressSpace.UnreserveRange(base);
+        result.status = GameLoadStatus::MemoryLimit;
+        result.detail = "Unable to allocate and construct the PPU process initial stack.";
+        return result;
+    }
     result.entry = elf.entry;
     result.loadedBytes = total;
     result.status = GameLoadStatus::ReadyForPpu;
