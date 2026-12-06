@@ -3,6 +3,7 @@
 #include "param_sfo.h"
 #include "ps3_address_space.h"
 #include "self_container.h"
+#include "ps3_iso.h"
 #include "ppu_interpreter.h"
 #include <algorithm>
 #include <cstdint>
@@ -165,4 +166,136 @@ inline GameLoadResult LoadPs3GameExecutable(const std::filesystem::path& selecte
     result.detail = "Plain PPC64 ELF segments mapped; PPU entry point initialized. This is not a game boot: SELF, relocations, firmware, syscalls, SPU and RSX are still required.";
     return result;
 }
+
+inline GameLoadResult LoadPs3GameIso(const std::filesystem::path& isoPath,
+                                     memory::AddressSpace& addressSpace,
+                                     ppu::State& cpuState) {
+    GameLoadResult result;
+    result.executable = isoPath;
+    std::ifstream image(isoPath, std::ios::binary | std::ios::ate);
+    if (!image) {
+        result.status = GameLoadStatus::IoError;
+        result.detail = "Could not open PS3 ISO image.";
+        return result;
+    }
+    const auto end = image.tellg();
+    if (end < 0) {
+        result.status = GameLoadStatus::IoError;
+        result.detail = "Could not determine PS3 ISO image size.";
+        return result;
+    }
+    const std::uint64_t imageSize = static_cast<std::uint64_t>(end);
+    const IsoReadAt readAt = [&isoPath, imageSize](std::uint64_t offset, std::size_t length,
+                                                   std::vector<unsigned char>& out) {
+        if (offset > imageSize || length > imageSize - offset ||
+            offset > static_cast<std::uint64_t>(std::numeric_limits<std::streamoff>::max()))
+            return false;
+        std::ifstream in(isoPath, std::ios::binary);
+        if (!in) return false;
+        in.seekg(static_cast<std::streamoff>(offset), std::ios::beg);
+        if (!in) return false;
+        out.resize(length);
+        if (length) in.read(reinterpret_cast<char*>(out.data()), static_cast<std::streamsize>(length));
+        return in.good() || in.gcount() == static_cast<std::streamsize>(length);
+    };
+    IsoFileEntry executable, sfo;
+    if (!FindPs3IsoExecutable(readAt, imageSize, executable, &sfo)) {
+        result.status = GameLoadStatus::MissingExecutable;
+        result.detail = "ISO9660 PS3_GAME/USRDIR/EBOOT.BIN or EBOOT.ELF was not found. UDF mounting is not yet implemented.";
+        return result;
+    }
+    std::vector<unsigned char> sfoBytes;
+    if (ReadIsoFileEntry(readAt, imageSize, sfo, sfoBytes, 4U * 1024U * 1024U))
+        result.metadata = ParseParamSfo(sfoBytes);
+    std::vector<unsigned char> bytes;
+    if (!ReadIsoFileEntry(readAt, imageSize, executable, bytes)) {
+        result.status = GameLoadStatus::IoError;
+        result.detail = "Could not read the PS3 executable from the ISO image.";
+        return result;
+    }
+    if (bytes.size() >= 4 && bytes[0] == 0x53 && bytes[1] == 0x43 &&
+        bytes[2] == 0x45 && bytes[3] == 0x00) {
+        auto self = ReconstructDebugSelfElf(bytes);
+        if (self.status != SelfParseStatus::Ready) {
+            result.status = GameLoadStatus::UnsupportedEncryptedSelf;
+            result.detail = self.detail;
+            return result;
+        }
+        bytes = std::move(self.elf);
+    }
+    Elf64Image elf;
+    if (!ParsePpuElf64(bytes, elf)) {
+        result.status = GameLoadStatus::InvalidElf;
+        result.detail = "ISO executable is not a supported plain PPC64 ELF; commercial SELF decryption is unavailable.";
+        return result;
+    }
+    bool executableEntry = false;
+    std::size_t total = 0;
+    for (const auto& segment : elf.loadSegments) {
+        if (segment.memorySize > std::numeric_limits<std::size_t>::max() - total) {
+            result.status = GameLoadStatus::MemoryLimit; result.detail = "ELF segment size overflow."; return result;
+        }
+        total += static_cast<std::size_t>(segment.memorySize);
+        if ((segment.flags & 1U) && elf.entry >= segment.virtualAddress &&
+            elf.entry - segment.virtualAddress < segment.memorySize) executableEntry = true;
+        if (!addressSpace.IsMapped(segment.virtualAddress, static_cast<std::size_t>(segment.memorySize),
+                                   memory::Access::Write)) {
+            result.status = GameLoadStatus::AddressNotMapped;
+            result.detail = "ISO executable PT_LOAD segment is outside mapped guest memory.";
+            return result;
+        }
+    }
+    if (!executableEntry || (elf.entry & 3U)) {
+        result.status = GameLoadStatus::InvalidEntryPoint;
+        result.detail = "ELF entry point is invalid or not executable.";
+        return result;
+    }
+    if (total > addressSpace.MaximumCommittedBytes() -
+        std::min(addressSpace.CommittedBytes(), addressSpace.MaximumCommittedBytes())) {
+        result.status = GameLoadStatus::MemoryLimit;
+        result.detail = "ELF exceeds the remaining guest-memory budget.";
+        return result;
+    }
+    std::vector<std::uint64_t> reservations;
+    for (const auto& segment : elf.loadSegments) {
+        if (!addressSpace.ReserveRange(segment.virtualAddress, segment.memorySize)) {
+            for (auto base : reservations) addressSpace.UnreserveRange(base);
+            result.status = GameLoadStatus::AddressNotMapped;
+            result.detail = "Could not reserve ISO executable PT_LOAD ranges.";
+            return result;
+        }
+        reservations.push_back(segment.virtualAddress);
+    }
+    const std::vector<std::uint8_t> zeroes(64U * 1024U, 0);
+    for (const auto& segment : elf.loadSegments) {
+        if (segment.fileSize && !addressSpace.Write(segment.virtualAddress,
+            bytes.data() + static_cast<std::size_t>(segment.fileOffset),
+            static_cast<std::size_t>(segment.fileSize))) {
+            for (auto base : reservations) addressSpace.UnreserveRange(base);
+            result.status = GameLoadStatus::MemoryLimit;
+            result.detail = "Guest memory limit while mapping ISO executable.";
+            return result;
+        }
+        std::uint64_t cleared = segment.fileSize;
+        while (cleared < segment.memorySize) {
+            const auto count = static_cast<std::size_t>(std::min<std::uint64_t>(
+                zeroes.size(), segment.memorySize - cleared));
+            if (!addressSpace.Write(segment.virtualAddress + cleared, zeroes.data(), count)) {
+                for (auto base : reservations) addressSpace.UnreserveRange(base);
+                result.status = GameLoadStatus::MemoryLimit;
+                result.detail = "Guest memory limit while clearing ISO executable BSS.";
+                return result;
+            }
+            cleared += count;
+        }
+    }
+    cpuState = ppu::State{};
+    cpuState.pc = elf.entry;
+    result.entry = elf.entry;
+    result.loadedBytes = total;
+    result.status = GameLoadStatus::ReadyForPpu;
+    result.detail = "Executable extracted from ISO9660 and mapped into guest memory. This does not yet boot commercial games: encrypted SELF, relocations, firmware, LV2, SPU and RSX remain incomplete.";
+    return result;
+}
+
 } // namespace spx3::loader
