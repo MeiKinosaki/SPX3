@@ -26,7 +26,8 @@
 #include <winhttp.h>
 #include <thread>
 #include <atomic>
-#include <utility>\n#include <filesystem>
+#include <utility>
+#include <filesystem>
 #include "param_sfo.h"
 #include "ps3_iso.h"
 #include "ps3_iso_metadata.h"
@@ -772,7 +773,8 @@ void SetGraphicsBackend(spx3::graphics::Backend backend) {
 
 void HandleCommand(UINT id) {
     switch (id) {
-    case CMD_BOOT_GAME: PrepareGameFolderForBoot(); break;\n    case CMD_BOOT_ISO: OpenGameFile(); break;
+    case CMD_BOOT_GAME: PrepareGameFolderForBoot(); break;
+    case CMD_BOOT_ISO: OpenGameFile(); break;
     case CMD_ADD_GAME_FOLDER: AddGameFolder(); break;
     case CMD_INSTALL_PKG: NotReady(L"Instalador PKG"); break;
     case CMD_INSTALL_FIRMWARE: NotReady(L"Instalador de firmware"); break;
