@@ -70,7 +70,7 @@ enum Command : UINT {
 HWND g_main = nullptr, g_list = nullptr, g_status = nullptr, g_search = nullptr;
 spx3::memory::AddressSpace g_guest_memory;
 spx3::kernel::SyscallDispatcher g_syscalls;
-spx3::kernel::ProcessIdentity g_process_identity{};
+spx3::kernel::ProcessIdentity g_process_identity{};\nspx3::kernel::MemoryServicesContext g_memory_services{ &g_guest_memory };
 spx3::ppu::Interpreter g_ppu(g_guest_memory);
 bool g_ppu_image_loaded = false;
 std::wstring g_search_text;
@@ -716,7 +716,7 @@ void PrepareGameFolderForBoot() {
     g_ppu_image_loaded = result.status == spx3::loader::GameLoadStatus::ReadyForPpu;
     if (g_ppu_image_loaded) g_ppu.state() = loadedState;
     if (g_ppu_image_loaded) {
-        g_syscalls.RegisterProcessServices(g_process_identity);
+        g_syscalls.RegisterProcessServices(g_process_identity);\n        g_syscalls.RegisterMemoryServices(g_memory_services);
         g_ppu.SetSyscallHandler(&DispatchPs3Syscall, &g_syscalls);
     }
     std::wstring message = L"Resultado: ";
