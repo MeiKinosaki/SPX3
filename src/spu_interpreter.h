@@ -43,6 +43,81 @@ public:
         return static_cast<std::uint32_t>(channels_[channel & 127U].size());
     }
 
+    // Cell MFC channel register identifiers.
+    static constexpr unsigned kMfcLsa = 16, kMfcEah = 17, kMfcEal = 18;
+    static constexpr unsigned kMfcSize = 19, kMfcTagId = 20, kMfcCommand = 21;
+    static constexpr unsigned kMfcTagMask = 22, kMfcTagUpdate = 23, kMfcTagStatus = 24;
+    static constexpr std::uint32_t kMfcGet = 0x40, kMfcPut = 0x20;
+
+    struct DmaCommand {
+        std::uint32_t localStoreAddress = 0;
+        std::uint64_t effectiveAddress = 0;
+        std::uint32_t size = 0;
+        std::uint32_t tag = 0;
+        std::uint32_t opcode = 0;
+    };
+    std::size_t PendingDmaCommands() const noexcept { return dmaQueue_.size(); }
+    std::uint32_t CompletedDmaTags() const noexcept { return completedDmaTags_; }
+    std::uint32_t DmaTagStatus() const noexcept { return dmaTagStatus_; }
+    std::uint32_t DmaFaultCount() const noexcept { return dmaFaultCount_; }
+
+    bool EnqueueDma(std::uint32_t opcode) noexcept {
+        if (dmaQueue_.size() >= 16U || mfcSize_ == 0 || mfcTagId_ >= 32U) return false;
+        DmaCommand command{mfcLsa_, (std::uint64_t(mfcEah_) << 32U) | mfcEal_,
+                           mfcSize_, mfcTagId_, opcode};
+        if (!AlignedDma(command.localStoreAddress, command.effectiveAddress, command.size))
+            return false;
+        try { dmaQueue_.push_back(command); } catch (...) { return false; }
+        dmaTagStatus_ &= ~(1U << command.tag);
+        return true;
+    }
+
+    // Execute queued MFC commands in FIFO order, respecting the caller's budget.
+    std::uint32_t ProcessDma(std::uint32_t commandBudget = 8U) noexcept {
+        std::uint32_t processed = 0;
+        while (processed < commandBudget && !dmaQueue_.empty()) {
+            const auto command = dmaQueue_.front();
+            dmaQueue_.pop_front();
+            bool success = false;
+            if (command.opcode == kMfcGet) {
+                success = DmaGet(command.localStoreAddress, command.effectiveAddress, command.size);
+            } else if (command.opcode == kMfcPut) {
+                success = DmaPut(command.localStoreAddress, command.effectiveAddress, command.size);
+            }
+            if (success) {
+                completedDmaTags_ |= (1U << command.tag);
+                dmaTagStatus_ |= (1U << command.tag);
+            } else {
+                ++dmaFaultCount_;
+                dmaTagStatus_ |= (1U << command.tag);
+            }
+            ++processed;
+        }
+        return processed;
+    }
+
+    bool WriteChannel(std::uint32_t channel, std::uint32_t value) noexcept {
+        switch (channel & 127U) {
+        case kMfcLsa: mfcLsa_ = value; return true;
+        case kMfcEah: mfcEah_ = value; return true;
+        case kMfcEal: mfcEal_ = value; return true;
+        case kMfcSize: mfcSize_ = value; return true;
+        case kMfcTagId: mfcTagId_ = value & 31U; return true;
+        case kMfcCommand: return EnqueueDma(value);
+        case kMfcTagMask: mfcTagMask_ = value; return true;
+        case kMfcTagUpdate:
+            if (value != 0U) {
+                ProcessDma(16U);
+                dmaTagStatus_ = completedDmaTags_ & mfcTagMask_;
+            }
+            return true;
+        default:
+            try { outboundChannels_[channel & 127U].push_back(value); }
+            catch (...) { return false; }
+            return true;
+        }
+    }
+
     // MFC transfers are deliberately explicit: the host supplies the guest EA
     // address space, while the SPU side always reads/writes its own 256 KiB LS.
     bool DmaGet(std::uint32_t lsAddress, std::uint64_t effectiveAddress, std::size_t size) noexcept {
@@ -219,12 +294,12 @@ public:
         }
         case 0x00F: { // RCHCNT
             const unsigned channel = (instruction >> 7U) & 0x7FU;
-            SetSplatWord(rt, ChannelCount(channel));
+            SetSplatWord(rt, channel == kMfcTagStatus ? dmaTagStatus_ : ChannelCount(channel));
             break;
         }
         case 0x10D: { // WRCH (host-visible outbound mailbox/channel queue)
             const unsigned channel = (instruction >> 7U) & 0x7FU;
-            outboundChannels_[channel].push_back(Word(state_.reg(rt), 3));
+            if (!WriteChannel(channel, Word(state_.reg(rt), 3))) return StepResult::Halted;
             break;
         }
         case 0x1F0: { // ORX: reduce OR of four words
@@ -325,6 +400,10 @@ private:
     memory::AddressSpace* mainMemory_ = nullptr;
     std::array<std::deque<std::uint32_t>, 128> channels_{};
     std::array<std::deque<std::uint32_t>, 128> outboundChannels_{};
+    std::deque<DmaCommand> dmaQueue_{};
+    std::uint32_t mfcLsa_ = 0, mfcEah_ = 0, mfcEal_ = 0, mfcSize_ = 0;
+    std::uint32_t mfcTagId_ = 0, mfcTagMask_ = 0, dmaTagStatus_ = 0, completedDmaTags_ = 0;
+    std::uint32_t dmaFaultCount_ = 0;
     bool stopped_ = false;
     bool halted_ = false;
     std::uint32_t stopCode_ = 0;
