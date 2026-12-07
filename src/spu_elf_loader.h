@@ -59,8 +59,8 @@ inline bool ParseSpuElf32(const std::vector<std::uint8_t>& bytes, SpuElfImage& o
         if (seg.fileSize > seg.memorySize || seg.fileOffset > bytes.size() ||
             seg.fileSize > bytes.size() - seg.fileOffset ||
             seg.virtualAddress > std::numeric_limits<std::uint32_t>::max() ||
-            seg.memorySize > kLocalStoreSize ||
-            seg.virtualAddress > kLocalStoreSize - seg.memorySize) return false;
+            seg.memorySize > spu::kLocalStoreSize ||
+            seg.virtualAddress > spu::kLocalStoreSize - seg.memorySize) return false;
         if (seg.alignment > 1U &&
             ((seg.alignment & (seg.alignment - 1U)) != 0U ||
              seg.virtualAddress % seg.alignment != seg.fileOffset % seg.alignment))
@@ -73,7 +73,7 @@ inline bool ParseSpuElf32(const std::vector<std::uint8_t>& bytes, SpuElfImage& o
         }
         parsed.loadSegments.push_back(seg);
     }
-    if (parsed.loadSegments.empty() || entry >= kLocalStoreSize || (entry & 3U))
+    if (parsed.loadSegments.empty() || entry >= spu::kLocalStoreSize || (entry & 3U))
         return false;
     bool entryMapped = false;
     for (const auto& seg : parsed.loadSegments)
@@ -95,7 +95,7 @@ struct SpuLoadResult {
 
 // Loads a non-encrypted, already-relocated SPU ELF into a dedicated SPU local
 // store. It intentionally does not pretend to load SELF or PRX containers.
-inline SpuLoadResult LoadSpuElf(Runtime& runtime, const std::vector<std::uint8_t>& bytes,
+inline SpuLoadResult LoadSpuElf(spu::Runtime& runtime, const std::vector<std::uint8_t>& bytes,
                                const std::string& name) {
     SpuLoadResult result;
     SpuElfImage image;
@@ -111,7 +111,7 @@ inline SpuLoadResult LoadSpuElf(Runtime& runtime, const std::vector<std::uint8_t
 
     // Build a clean local-store image first. All PT_LOAD segments and BSS are
     // staged before the unit becomes runnable, so partial loads never execute.
-    std::vector<std::uint8_t> localStore(kLocalStoreSize, 0);
+    std::vector<std::uint8_t> localStore(spu::kLocalStoreSize, 0);
     for (const auto& segment : image.loadSegments) {
         if (segment.fileSize)
             std::copy_n(bytes.data() + static_cast<std::size_t>(segment.fileOffset),
