@@ -1,0 +1,384 @@
+#pragma once
+#include "ps3_address_space.h"
+#include "elf_loader.h"
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <functional>
+#include <limits>
+#include <string>
+#include <vector>
+
+namespace spx3::loader {
+
+enum class PrxLoadStatus {
+    Loaded, IoError, InvalidElf, UnsupportedRelocation, UnresolvedImport,
+    AddressSpaceExhausted, MemoryCommitLimit, InvalidRelocation
+};
+
+struct PrxModule {
+    std::filesystem::path path;
+    std::uint64_t allocationBase = 0;
+    std::uint64_t allocationSize = 0;
+    std::uint64_t loadBias = 0;
+    std::uint64_t entry = 0;
+    std::string name;
+    bool loaded = false;
+};
+
+struct PrxLoadResult {
+    PrxLoadStatus status = PrxLoadStatus::InvalidElf;
+    PrxModule module;
+    std::string detail;
+};
+
+using PrxSymbolResolver = std::function<bool(const std::string&, std::uint64_t&)>;
+
+namespace prx_detail {
+struct Section {
+    std::uint32_t type = 0;
+    std::uint64_t offset = 0, size = 0, address = 0, entrySize = 0;
+    std::uint32_t link = 0, info = 0;
+};
+struct Symbol {
+    std::uint32_t name = 0;
+    std::uint16_t section = 0;
+    std::uint64_t value = 0;
+};
+inline bool Range(std::uint64_t offset, std::uint64_t length, std::size_t total) noexcept {
+    return offset <= total && length <= static_cast<std::uint64_t>(total) - offset;
+}
+inline bool ReadString(const std::vector<std::uint8_t>& bytes, const Section& strings,
+                       std::uint32_t offset, std::string& value) {
+    if (offset >= strings.size || !Range(strings.offset, strings.size, bytes.size())) return false;
+    const auto begin = static_cast<std::size_t>(strings.offset + offset);
+    const auto end = static_cast<std::size_t>(strings.offset + strings.size);
+    auto cursor = begin;
+    while (cursor < end && bytes[cursor] != 0) ++cursor;
+    if (cursor == end) return false;
+    value.assign(reinterpret_cast<const char*>(bytes.data() + begin), cursor - begin);
+    return true;
+}
+inline bool ReadSymbol(const std::vector<std::uint8_t>& bytes, const Section& table,
+                       std::uint32_t index, Symbol& symbol) {
+    const std::uint64_t stride = table.entrySize ? table.entrySize : 24;
+    if (stride < 24 || index > (std::numeric_limits<std::uint64_t>::max() / stride)) return false;
+    const auto offset = static_cast<std::uint64_t>(index) * stride;
+    if (offset > table.size || 24 > table.size - offset ||
+        !Range(table.offset + offset, 24, bytes.size())) return false;
+    const auto* p = bytes.data() + static_cast<std::size_t>(table.offset + offset);
+    symbol.name = Be32(p);
+    symbol.section = Be16(p + 6);
+    symbol.value = Be64(p + 8);
+    return true;
+}
+inline bool ApplyRelocation(memory::AddressSpace& memory, std::uint64_t place,
+                            std::uint32_t type, std::uint64_t symbol,
+                            std::int64_t addend, std::uint64_t bias) noexcept {
+    const std::uint64_t value = symbol + static_cast<std::uint64_t>(addend);
+    switch (type) {
+    case 0: return true; // R_PPC64_NONE
+    case 1: // R_PPC64_ADDR32
+        return value <= UINT32_MAX && memory.Write32(place, static_cast<std::uint32_t>(value));
+    case 3: // R_PPC64_ADDR16
+        return value <= UINT16_MAX && memory.Write16(place, static_cast<std::uint16_t>(value));
+    case 4: // R_PPC64_ADDR16_LO
+        return memory.Write16(place, static_cast<std::uint16_t>(value));
+    case 5: // R_PPC64_ADDR16_HI
+        return memory.Write16(place, static_cast<std::uint16_t>(value >> 16));
+    case 6: // R_PPC64_ADDR16_HA
+        return memory.Write16(place, static_cast<std::uint16_t>((value + 0x8000ULL) >> 16));
+    case 10: { // R_PPC64_REL24
+        std::uint32_t instruction = 0;
+        if (!memory.Read32(place, instruction)) return false;
+        const auto displacement = static_cast<std::int64_t>(value - place);
+        if ((displacement & 3) || displacement < -0x02000000LL ||
+            displacement > 0x01FFFFFCLL) return false;
+        instruction = (instruction & 0xFC000003U) |
+            (static_cast<std::uint32_t>(displacement) & 0x03FFFFFCU);
+        return memory.Write32(place, instruction);
+    }
+    case 20: // R_PPC64_GLOB_DAT
+    case 21: // R_PPC64_JMP_SLOT
+        return memory.Write64(place, symbol);
+    case 22: // R_PPC64_RELATIVE
+        return memory.Write64(place, bias + static_cast<std::uint64_t>(addend));
+    case 26: // R_PPC64_REL32
+        return memory.Write32(place, static_cast<std::uint32_t>(value - place));
+    case 38: // R_PPC64_ADDR64
+        return memory.Write64(place, value);
+    case 44: // R_PPC64_REL64
+        return memory.Write64(place, value - place);
+    default: return false;
+    }
+}
+} // namespace prx_detail
+
+// Loads an unencrypted PPC64 ET_DYN/PRX image into the LV2 user allocation
+// arena. Imports are resolved only through the caller-provided guest symbol
+// resolver; encrypted SELF/PRX containers and unknown relocation types fail closed.
+inline PrxLoadResult LoadPpuPrx(const std::filesystem::path& path,
+                                memory::AddressSpace& addressSpace,
+                                PrxModule& output,
+                                const PrxSymbolResolver& resolveImport = {}) {
+    PrxLoadResult result;
+    std::ifstream file(path, std::ios::binary | std::ios::ate);
+    if (!file) {
+        result.status = PrxLoadStatus::IoError;
+        result.detail = "PRX file could not be opened.";
+        return result;
+    }
+    const auto end = file.tellg();
+    if (end <= 0 || static_cast<std::uint64_t>(end) > 256ULL * 1024ULL * 1024ULL) {
+        result.status = PrxLoadStatus::IoError;
+        result.detail = "PRX file is empty or exceeds the 256 MiB module limit.";
+        return result;
+    }
+    std::vector<std::uint8_t> bytes(static_cast<std::size_t>(end));
+    file.seekg(0);
+    file.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    if (!file && file.gcount() != static_cast<std::streamsize>(bytes.size())) {
+        result.status = PrxLoadStatus::IoError;
+        result.detail = "PRX file read was incomplete.";
+        return result;
+    }
+    if (bytes.size() < 64 || bytes[0] != 0x7f || bytes[1] != 'E' ||
+        bytes[2] != 'L' || bytes[3] != 'F' || bytes[4] != 2 ||
+        bytes[5] != 2 || Be16(bytes.data() + 16) != 3 ||
+        Be16(bytes.data() + 18) != 21 || Be32(bytes.data() + 20) != 1) {
+        result.status = PrxLoadStatus::InvalidElf;
+        result.detail = "Module is not an unencrypted big-endian PPC64 ET_DYN ELF.";
+        return result;
+    }
+    const auto phoff = Be64(bytes.data() + 32);
+    const auto shoff = Be64(bytes.data() + 40);
+    const auto phentsize = Be16(bytes.data() + 54);
+    const auto phnum = Be16(bytes.data() + 56);
+    const auto shentsize = Be16(bytes.data() + 58);
+    const auto shnum = Be16(bytes.data() + 60);
+    if (phentsize < 56 || !phnum ||
+        !prx_detail::Range(phoff, static_cast<std::uint64_t>(phentsize) * phnum, bytes.size()) ||
+        (shnum && (shentsize < 64 || !prx_detail::Range(
+            shoff, static_cast<std::uint64_t>(shentsize) * shnum, bytes.size())))) {
+        result.status = PrxLoadStatus::InvalidElf;
+        result.detail = "PRX program or section header table is malformed.";
+        return result;
+    }
+    Elf64Image image;
+    image.entry = Be64(bytes.data() + 24);
+    std::uint64_t minimum = UINT64_MAX, maximum = 0;
+    for (std::uint16_t i = 0; i < phnum; ++i) {
+        const auto* p = bytes.data() + static_cast<std::size_t>(phoff +
+            static_cast<std::uint64_t>(i) * phentsize);
+        if (Be32(p) != 1) continue;
+        Elf64Segment segment;
+        segment.flags = Be32(p + 4);
+        segment.fileOffset = Be64(p + 8);
+        segment.virtualAddress = Be64(p + 16);
+        segment.fileSize = Be64(p + 32);
+        segment.memorySize = Be64(p + 40);
+        segment.alignment = Be64(p + 48);
+        if (!segment.memorySize || segment.fileSize > segment.memorySize ||
+            !prx_detail::Range(segment.fileOffset, segment.fileSize, bytes.size()) ||
+            segment.virtualAddress > UINT64_MAX - segment.memorySize ||
+            (segment.alignment > 1 && ((segment.alignment & (segment.alignment - 1)) ||
+             segment.virtualAddress % segment.alignment != segment.fileOffset % segment.alignment))) {
+            result.status = PrxLoadStatus::InvalidElf;
+            result.detail = "PRX PT_LOAD segment has invalid bounds or alignment.";
+            return result;
+        }
+        const auto segmentEnd = segment.virtualAddress + segment.memorySize;
+        for (const auto& previous : image.loadSegments) {
+            const auto previousEnd = previous.virtualAddress + previous.memorySize;
+            if (segment.virtualAddress < previousEnd && previous.virtualAddress < segmentEnd) {
+                result.status = PrxLoadStatus::InvalidElf;
+                result.detail = "PRX PT_LOAD segments overlap.";
+                return result;
+            }
+        }
+        minimum = std::min(minimum, segment.virtualAddress);
+        maximum = std::max(maximum, segmentEnd);
+        image.loadSegments.push_back(segment);
+    }
+    if (image.loadSegments.empty() || maximum <= minimum) {
+        result.status = PrxLoadStatus::InvalidElf;
+        result.detail = "PRX contains no loadable segments.";
+        return result;
+    }
+    const std::uint64_t pageMinimum = minimum & ~0xFFFFULL;
+    const std::uint64_t span = maximum - pageMinimum;
+    if (span > UINT32_MAX) {
+        result.status = PrxLoadStatus::AddressSpaceExhausted;
+        result.detail = "PRX virtual span exceeds the guest allocator limit.";
+        return result;
+    }
+    std::uint32_t allocationBase = 0;
+    if (!addressSpace.Allocate(span, 0x10000ULL, allocationBase)) {
+        result.status = PrxLoadStatus::AddressSpaceExhausted;
+        result.detail = "No contiguous LV2 guest range is available for this PRX.";
+        return result;
+    }
+    const std::uint64_t bias = static_cast<std::uint64_t>(allocationBase) - pageMinimum;
+    const auto rollback = [&addressSpace, allocationBase]() { addressSpace.Free(allocationBase); };
+    const std::vector<std::uint8_t> zeros(64U * 1024U, 0);
+    for (const auto& segment : image.loadSegments) {
+        const auto destination = segment.virtualAddress + bias;
+        if (!addressSpace.IsMapped(destination, static_cast<std::size_t>(segment.memorySize),
+                                   memory::Access::Write) ||
+            (segment.fileSize && !addressSpace.Write(destination,
+                bytes.data() + static_cast<std::size_t>(segment.fileOffset),
+                static_cast<std::size_t>(segment.fileSize)))) {
+            rollback();
+            result.status = PrxLoadStatus::MemoryCommitLimit;
+            result.detail = "PRX PT_LOAD data could not be committed to guest memory.";
+            return result;
+        }
+        std::uint64_t cleared = segment.fileSize;
+        while (cleared < segment.memorySize) {
+            const auto count = static_cast<std::size_t>(std::min<std::uint64_t>(
+                zeros.size(), segment.memorySize - cleared));
+            if (!addressSpace.Write(destination + cleared, zeros.data(), count)) {
+                rollback();
+                result.status = PrxLoadStatus::MemoryCommitLimit;
+                result.detail = "PRX BSS could not be committed to guest memory.";
+                return result;
+            }
+            cleared += count;
+        }
+    }
+    std::vector<prx_detail::Section> sections(shnum);
+    for (std::uint16_t i = 0; i < shnum; ++i) {
+        const auto* p = bytes.data() + static_cast<std::size_t>(shoff +
+            static_cast<std::uint64_t>(i) * shentsize);
+        auto& section = sections[i];
+        section.type = Be32(p + 4);
+        section.address = Be64(p + 16);
+        section.offset = Be64(p + 24);
+        section.size = Be64(p + 32);
+        section.link = Be32(p + 40);
+        section.info = Be32(p + 44);
+        section.entrySize = Be64(p + 56);
+        if (section.type != 8 && !prx_detail::Range(section.offset, section.size, bytes.size())) {
+            rollback();
+            result.status = PrxLoadStatus::InvalidElf;
+            result.detail = "PRX section data lies outside the file.";
+            return result;
+        }
+    }
+    for (const auto& relocationSection : sections) {
+        if (relocationSection.type != 4) continue; // SHT_RELA
+        if (relocationSection.entrySize < 24 || relocationSection.size % relocationSection.entrySize ||
+            relocationSection.link >= sections.size()) {
+            rollback();
+            result.status = PrxLoadStatus::InvalidElf;
+            result.detail = "PRX RELA section has invalid entry size or symbol-table link.";
+            return result;
+        }
+        const auto& symbols = sections[relocationSection.link];
+        if (symbols.type != 2 && symbols.type != 11) {
+            rollback();
+            result.status = PrxLoadStatus::InvalidElf;
+            result.detail = "PRX relocation references an unsupported symbol table.";
+            return result;
+        }
+        if (symbols.link >= sections.size() || sections[symbols.link].type != 3) {
+            rollback();
+            result.status = PrxLoadStatus::InvalidElf;
+            result.detail = "PRX symbol table has no valid string table.";
+            return result;
+        }
+        const auto& strings = sections[symbols.link];
+        if (!prx_detail::Range(strings.offset, strings.size, bytes.size())) {
+            rollback();
+            result.status = PrxLoadStatus::InvalidElf;
+            result.detail = "PRX symbol strings exceed the file.";
+            return result;
+        }
+        for (std::uint64_t offset = 0; offset < relocationSection.size;
+             offset += relocationSection.entrySize) {
+            const auto* r = bytes.data() + static_cast<std::size_t>(relocationSection.offset + offset);
+            const auto targetOffset = Be64(r);
+            const auto info = Be64(r + 8);
+            const auto addend = static_cast<std::int64_t>(Be64(r + 16));
+            const auto symbolIndex = static_cast<std::uint32_t>(info >> 32);
+            const auto type = static_cast<std::uint32_t>(info);
+            if (targetOffset > UINT64_MAX - bias) {
+                rollback();
+                result.status = PrxLoadStatus::InvalidRelocation;
+                result.detail = "PRX relocation target overflows the guest address.";
+                return result;
+            }
+            const auto place = targetOffset + bias;
+            if (!addressSpace.IsMapped(place, 8, memory::Access::Write)) {
+                rollback();
+                result.status = PrxLoadStatus::InvalidRelocation;
+                result.detail = "PRX relocation target is outside mapped module memory.";
+                return result;
+            }
+            std::uint64_t symbolValue = 0;
+            if (type != 0 && type != 22 && symbolIndex != 0) {
+                prx_detail::Symbol symbol;
+                if (!prx_detail::ReadSymbol(bytes, symbols, symbolIndex, symbol)) {
+                    rollback();
+                    result.status = PrxLoadStatus::InvalidElf;
+                    result.detail = "PRX relocation symbol index is invalid.";
+                    return result;
+                }
+                if (symbol.section == 0) {
+                    std::string symbolName;
+                    if (!prx_detail::ReadString(bytes, strings, symbol.name, symbolName) ||
+                        !resolveImport || !resolveImport(symbolName, symbolValue)) {
+                        rollback();
+                        result.status = PrxLoadStatus::UnresolvedImport;
+                        result.detail = "PRX contains an unresolved external import.";
+                        return result;
+                    }
+                } else if (symbol.section == 0xFFF1U) {
+                    symbolValue = symbol.value;
+                } else {
+                    if (symbol.value > UINT64_MAX - bias) {
+                        rollback();
+                        result.status = PrxLoadStatus::InvalidRelocation;
+                        result.detail = "PRX symbol address overflows the guest address.";
+                        return result;
+                    }
+                    symbolValue = symbol.value + bias;
+                }
+            }
+            if (!prx_detail::ApplyRelocation(addressSpace, place, type,
+                    symbolValue, addend, bias)) {
+                rollback();
+                result.status = PrxLoadStatus::UnsupportedRelocation;
+                result.detail = "PRX uses an unsupported relocation type or an out-of-range branch.";
+                return result;
+            }
+        }
+    }
+    PrxModule module;
+    module.path = path;
+    module.allocationBase = allocationBase;
+    module.allocationSize = span;
+    module.loadBias = bias;
+    module.entry = image.entry + bias;
+    module.name = path.filename().u8string();
+    module.loaded = true;
+    output = module;
+    result.module = std::move(module);
+    result.status = PrxLoadStatus::Loaded;
+    result.detail = "Unencrypted PPC64 ET_DYN image mapped and supported RELA relocations applied. Imports require an LV2 export resolver; SELF authentication and PRX metadata processing are not included.";
+    return result;
+}
+
+inline bool UnloadPpuPrx(memory::AddressSpace& addressSpace, PrxModule& module) noexcept {
+    if (!module.loaded || !addressSpace.Free(module.allocationBase)) return false;
+    module.loaded = false;
+    module.entry = 0;
+    module.allocationBase = 0;
+    module.allocationSize = 0;
+    module.loadBias = 0;
+    return true;
+}
+
+} // namespace spx3::loader
