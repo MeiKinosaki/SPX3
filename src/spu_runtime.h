@@ -30,6 +30,8 @@ public:
         std::uint32_t unitsScheduled = 0;
         std::uint32_t stoppedUnits = 0;
         std::uint32_t faultedUnits = 0;
+        std::uint32_t dmaCommandsProcessed = 0;
+        std::uint32_t dmaFaults = 0;
     };
 
     explicit Runtime(memory::AddressSpace& memory) noexcept : memory_(memory) {}
@@ -116,6 +118,10 @@ public:
             if (!unit) continue;
             const auto budget = std::min(perUnitBudget, totalBudget - summary.instructions);
             const auto result = unit->cpu->Run(budget);
+            // MFC command queues progress independently of guest instruction
+            // execution, including when an SPU is waiting on a channel read.
+            summary.dmaCommandsProcessed += unit->cpu->ProcessDma(16U);
+            summary.dmaFaults += unit->cpu->DmaFaultCount();
             summary.instructions += result.instructions;
             unit->info.instructions += result.instructions;
             ++summary.unitsScheduled;
