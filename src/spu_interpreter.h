@@ -295,9 +295,10 @@ public:
                 ProcessDma(16U);
                 const std::uint32_t ready = completedDmaTags_ & mfcTagMask_;
                 const bool selected = mfcTagMask_ != 0U;
-                const bool complete = mfcTagUpdateMode_ == kMfcTagUpdateAll
-                    ? (selected && ready == mfcTagMask_)
-                    : (ready != 0U);
+                const bool complete = mfcTagUpdateMode_ == kMfcTagUpdateImmediate ||
+                    (mfcTagUpdateMode_ == kMfcTagUpdateAll
+                        ? (selected && ready == mfcTagMask_)
+                        : (ready != 0U));
                 if (!complete) return StepResult::ChannelBlocked;
                 dmaTagStatus_ = ready;
                 SetSplatWord(rt, ready);
@@ -317,10 +318,9 @@ public:
                 ProcessDma(16U);
                 const std::uint32_t ready = completedDmaTags_ & mfcTagMask_;
                 const bool selected = mfcTagMask_ != 0U;
-                const bool complete = mfcTagUpdateMode_ == kMfcTagUpdateAll
-                    ? (selected && ready == mfcTagMask_)
-                    : (ready != 0U);
-                SetSplatWord(rt, complete ? 1U : 0U);
+                std::uint32_t count = 0;
+                for (std::uint32_t bits = ready; bits; bits &= bits - 1U) ++count;
+                SetSplatWord(rt, count);
             } else {
                 SetSplatWord(rt, ChannelCount(channel));
             }
