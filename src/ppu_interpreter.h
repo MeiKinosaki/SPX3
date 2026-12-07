@@ -240,35 +240,40 @@ public:
     StepResult ExecuteFloating(std::uint32_t op, unsigned primary) noexcept {
         const unsigned frt = (op >> 21U) & 31U, fra = (op >> 16U) & 31U;
         const unsigned frb = (op >> 11U) & 31U, frc = (op >> 6U) & 31U;
-        const unsigned xo = (op >> 1U) & 1023U;
+        const unsigned xo10 = (op >> 1U) & 1023U;
+        const unsigned xo5 = (op >> 1U) & 31U;
         const bool single = primary == 59U;
         const auto roundSingle = [](double v) noexcept { return static_cast<double>(static_cast<float>(v)); };
         const double a = state_.fpr[fra], b = state_.fpr[frb], c = state_.fpr[frc];
-        if (primary == 63U && (xo == 0U || xo == 32U)) {
+        if (primary == 63U && (xo10 == 0U || xo10 == 32U)) {
             SetFloatingCr((op >> 23U) & 7U, a, b); return StepResult::Executed;
         }
         double value = 0.0;
         if (!single) {
-            switch (xo) {
+            switch (xo10) {
             case 12U: value = roundSingle(b); break;       // frsp
             case 40U: value = -b; break;                   // fneg
             case 72U: value = b; break;                    // fmr
             case 136U: value = -std::fabs(b); break;       // fnabs
             case 264U: value = std::fabs(b); break;        // fabs
-            case 18U: value = a / b; break;                // fdiv
-            case 20U: value = a - b; break;                // fsub
-            case 21U: value = a + b; break;                // fadd
             case 22U: value = std::sqrt(b); break;         // fsqrt
             case 23U: value = a >= 0.0 ? c : b; break;     // fsel
-            case 25U: value = a * c; break;                // fmul
-            case 28U: value = (a * c) - b; break;          // fmsub
-            case 29U: value = (a * c) + b; break;          // fmadd
-            case 30U: value = -((a * c) - b); break;       // fnmsub
-            case 31U: value = -((a * c) + b); break;       // fnmadd
-            default: return StepResult::InvalidInstruction;
+            default:
+                switch (xo5) {
+                case 18U: value = a / b; break;            // fdiv
+                case 20U: value = a - b; break;            // fsub
+                case 21U: value = a + b; break;            // fadd
+                case 25U: value = a * c; break;            // fmul
+                case 28U: value = (a * c) - b; break;      // fmsub
+                case 29U: value = (a * c) + b; break;      // fmadd
+                case 30U: value = -((a * c) - b); break;   // fnmsub
+                case 31U: value = -((a * c) + b); break;   // fnmadd
+                default: return StepResult::InvalidInstruction;
+                }
+                break;
             }
         } else {
-            switch (xo & 31U) {
+            switch (xo5) {
             case 18U: value = a / b; break;                // fdivs
             case 20U: value = a - b; break;                // fsubs
             case 21U: value = a + b; break;                // fadds
