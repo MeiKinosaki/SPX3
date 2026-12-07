@@ -1,0 +1,334 @@
+#pragma once
+#include "ps3_address_space.h"
+#include "spu_state.h"
+#include <algorithm>
+#include <array>
+#include <cstdint>
+#include <deque>
+#include <limits>
+#include <vector>
+
+namespace spx3::spu {
+
+enum class StepResult : std::uint8_t { Executed, Stopped, Halted, IllegalInstruction, LocalStoreFault, ChannelBlocked };
+enum class RunStop : std::uint8_t { Budget, Stopped, Halted, IllegalInstruction, MemoryFault, ChannelBlocked };
+
+struct RunResult {
+    std::uint64_t instructions = 0;
+    std::uint32_t pc = 0;
+    RunStop reason = RunStop::Budget;
+    std::uint32_t stopCode = 0;
+};
+
+class Interpreter {
+public:
+    explicit Interpreter(State& state, memory::AddressSpace* mainMemory = nullptr) noexcept
+        : state_(state), mainMemory_(mainMemory) {}
+
+    State& state() noexcept { return state_; }
+    const State& state() const noexcept { return state_; }
+    bool stopped() const noexcept { return stopped_; }
+    bool halted() const noexcept { return halted_; }
+    std::uint32_t stop_code() const noexcept { return stopCode_; }
+    std::uint64_t total_instructions() const noexcept { return totalInstructions_; }
+
+    // Host-side channel injection. Values are consumed in FIFO order by RDCH.
+    void PushChannel(std::uint32_t channel, std::uint32_t value) {
+        channels_[channel & 127U].push_back(value);
+    }
+    std::size_t PendingChannelValues(std::uint32_t channel) const noexcept {
+        return channels_[channel & 127U].size();
+    }
+    std::uint32_t ChannelCount(std::uint32_t channel) const noexcept {
+        return static_cast<std::uint32_t>(channels_[channel & 127U].size());
+    }
+
+    // MFC transfers are deliberately explicit: the host supplies the guest EA
+    // address space, while the SPU side always reads/writes its own 256 KiB LS.
+    bool DmaGet(std::uint32_t lsAddress, std::uint64_t effectiveAddress, std::size_t size) noexcept {
+        if (!mainMemory_ || !AlignedDma(lsAddress, effectiveAddress, size)) return false;
+        std::vector<std::uint8_t> bytes;
+        try { bytes.resize(size); } catch (...) { return false; }
+        if (!mainMemory_->Read(effectiveAddress, bytes.data(), size)) return false;
+        return state_.WriteLocalStore(lsAddress, bytes.data(), size);
+    }
+    bool DmaPut(std::uint32_t lsAddress, std::uint64_t effectiveAddress, std::size_t size) noexcept {
+        if (!mainMemory_ || !AlignedDma(lsAddress, effectiveAddress, size)) return false;
+        std::vector<std::uint8_t> bytes;
+        try { bytes.resize(size); } catch (...) { return false; }
+        if (!state_.ReadLocalStore(lsAddress, bytes.data(), size)) return false;
+        return mainMemory_->Write(effectiveAddress, bytes.data(), size);
+    }
+
+    StepResult Step() noexcept {
+        if (stopped_) return StepResult::Stopped;
+        if (halted_) return StepResult::Halted;
+        const std::uint32_t pc = state_.pc();
+        if ((pc & 3U) || pc > kLocalStoreSize - 4U) return StepResult::LocalStoreFault;
+        std::uint32_t instruction = 0;
+        if (!state_.ReadLocalStore32(pc, instruction)) return StepResult::LocalStoreFault;
+        const std::uint32_t op = instruction >> 21U;
+        const unsigned rt = instruction & 0x7FU;
+        const unsigned ra = (instruction >> 7U) & 0x7FU;
+        const unsigned rb = (instruction >> 14U) & 0x7FU;
+        const std::uint32_t next = (pc + 4U) & (static_cast<std::uint32_t>(kLocalStoreSize) - 1U);
+        std::uint32_t branchTarget = next;
+        bool branch = false;
+
+        switch (op) {
+        case 0x000: // STOP: stop-and-signal with the 14-bit code.
+            stopped_ = true;
+            stopCode_ = instruction & 0x3FFFU;
+            state_.set_pc(next);
+            ++totalInstructions_;
+            return StepResult::Stopped;
+        case 0x001: case 0x002: case 0x003: case 0x201: // LNOP/SYNC/DSYNC/NOP
+            break;
+        case 0x204: // IL
+            SetSplatWord(rt, static_cast<std::uint32_t>(SignExtend(instruction >> 7U, 16)));
+            break;
+        case 0x20C: // ILH
+            SetSplatHalf(rt, static_cast<std::uint16_t>((instruction >> 7U) & 0xFFFFU));
+            break;
+        case 0x208: // ILHU
+            SetSplatWord(rt, ((instruction >> 7U) & 0xFFFFU) << 16U);
+            break;
+        case 0x210: // ILA
+            SetSplatWord(rt, (instruction >> 7U) & 0x3FFFFU);
+            break;
+        case 0x304: // IOHL
+            ForWords(rt, [&](unsigned, std::uint32_t v) { return v | ((instruction >> 7U) & 0xFFFFU); });
+            break;
+        case 0x0E0: // AI
+            ForWords(rt, [&](unsigned lane, std::uint32_t v) { return v + static_cast<std::uint32_t>(SignExtend((instruction >> 7U) & 0x3FFU, 10)); }, ra);
+            break;
+        case 0x0E8: // AHI
+            ForHalves(rt, [&](unsigned, std::uint16_t v) { return static_cast<std::uint16_t>(v + SignExtend((instruction >> 7U) & 0x3FFU, 10)); }, ra);
+            break;
+        case 0x060: // SFI
+            ForWords(rt, [&](unsigned, std::uint32_t v) { return static_cast<std::uint32_t>(SignExtend((instruction >> 7U) & 0x3FFU, 10)) - v; }, ra);
+            break;
+        case 0x068: // SFHI
+            ForHalves(rt, [&](unsigned, std::uint16_t v) { return static_cast<std::uint16_t>(SignExtend((instruction >> 7U) & 0x3FFU, 10) - v); }, ra);
+            break;
+        case 0x020: // ORI
+            ForWords(rt, [&](unsigned, std::uint32_t v) { return v | ((instruction >> 7U) & 0x3FFU); }, ra);
+            break;
+        case 0x0A0: // ANDI
+            ForWords(rt, [&](unsigned, std::uint32_t v) { return v & ((instruction >> 7U) & 0x3FFU); }, ra);
+            break;
+        case 0x220: // XORI
+            ForWords(rt, [&](unsigned, std::uint32_t v) { return v ^ ((instruction >> 7U) & 0x3FFU); }, ra);
+            break;
+        case 0x028: // ORHI
+            ForHalves(rt, [&](unsigned, std::uint16_t v) { return static_cast<std::uint16_t>(v | ((instruction >> 7U) & 0x3FFU)); }, ra);
+            break;
+        case 0x0A8: // ANDHI
+            ForHalves(rt, [&](unsigned, std::uint16_t v) { return static_cast<std::uint16_t>(v & ((instruction >> 7U) & 0x3FFU)); }, ra);
+            break;
+        case 0x228: // XORHI
+            ForHalves(rt, [&](unsigned, std::uint16_t v) { return static_cast<std::uint16_t>(v ^ ((instruction >> 7U) & 0x3FFU)); }, ra);
+            break;
+        case 0x0C0: // A: four 32-bit lanes
+            ForWords(rt, [&](unsigned lane, std::uint32_t v) { return v + Word(state_.reg(rb), lane); }, ra);
+            break;
+        case 0x040: // SF: RB - RA
+            ForWords(rt, [&](unsigned lane, std::uint32_t v) { return Word(state_.reg(rb), lane) - v; }, ra);
+            break;
+        case 0x0C1: // AND
+            ForWords(rt, [&](unsigned lane, std::uint32_t v) { return v & Word(state_.reg(rb), lane); }, ra);
+            break;
+        case 0x041: // OR
+            ForWords(rt, [&](unsigned lane, std::uint32_t v) { return v | Word(state_.reg(rb), lane); }, ra);
+            break;
+        case 0x241: // XOR
+            ForWords(rt, [&](unsigned lane, std::uint32_t v) { return v ^ Word(state_.reg(rb), lane); }, ra);
+            break;
+        case 0x2C1: // NAND
+            ForWords(rt, [&](unsigned lane, std::uint32_t v) { return ~(v & Word(state_.reg(rb), lane)); }, ra);
+            break;
+        case 0x081: // CGT signed word
+            ForWords(rt, [&](unsigned lane, std::uint32_t v) { return static_cast<std::int32_t>(v) > static_cast<std::int32_t>(Word(state_.reg(rb), lane)) ? 0xFFFFFFFFU : 0U; }, ra);
+            break;
+        case 0x281: // CLGT unsigned word
+            ForWords(rt, [&](unsigned lane, std::uint32_t v) { return v > Word(state_.reg(rb), lane) ? 0xFFFFFFFFU : 0U; }, ra);
+            break;
+        case 0x3C1: // CEQ word
+            ForWords(rt, [&](unsigned lane, std::uint32_t v) { return v == Word(state_.reg(rb), lane) ? 0xFFFFFFFFU : 0U; }, ra);
+            break;
+        case 0x1C0: // AI is a common scalar-lane add form; covered above for RI10
+            return StepResult::IllegalInstruction;
+        case 0x184: case 0x19C: { // LQA/LQR
+            const std::int32_t imm = static_cast<std::int32_t>(SignExtend(instruction >> 7U, 18)) * 4;
+            const std::uint32_t address = op == 0x184 ? static_cast<std::uint32_t>(imm) : static_cast<std::uint32_t>(pc + imm);
+            Register128 value{};
+            if (!state_.ReadLocalStore128(address, value)) return StepResult::LocalStoreFault;
+            state_.set_reg(rt, value);
+            break;
+        }
+        case 0x104: case 0x11C: { // STQA/STQR
+            const std::int32_t imm = static_cast<std::int32_t>(SignExtend(instruction >> 7U, 18)) * 4;
+            const std::uint32_t address = op == 0x104 ? static_cast<std::uint32_t>(imm) : static_cast<std::uint32_t>(pc + imm);
+            if (!state_.WriteLocalStore128(address, state_.reg(rt))) return StepResult::LocalStoreFault;
+            break;
+        }
+        case 0x1A0: { // LQD, displacement is in quadwords
+            const auto displacement = static_cast<std::int32_t>(SignExtend((instruction >> 7U) & 0x3FFU, 10)) * 16;
+            const auto address = static_cast<std::uint32_t>(Word(state_.reg(ra), 3) + displacement);
+            Register128 value{};
+            if (!state_.ReadLocalStore128(address, value)) return StepResult::LocalStoreFault;
+            state_.set_reg(rt, value);
+            break;
+        }
+        case 0x120: { // STQD
+            const auto displacement = static_cast<std::int32_t>(SignExtend((instruction >> 7U) & 0x3FFU, 10)) * 16;
+            const auto address = static_cast<std::uint32_t>(Word(state_.reg(ra), 3) + displacement);
+            if (!state_.WriteLocalStore128(address, state_.reg(rt))) return StepResult::LocalStoreFault;
+            break;
+        }
+        case 0x190: case 0x198: case 0x180: case 0x188: // BR/BRSL/BRA/BRASL
+            if (op == 0x198 || op == 0x188) SetSplatWord(rt, next);
+            branchTarget = (op == 0x180 || op == 0x188)
+                ? static_cast<std::uint32_t>(SignExtend(instruction >> 7U, 18) * 4)
+                : static_cast<std::uint32_t>(pc + SignExtend(instruction >> 7U, 18) * 4);
+            branch = true;
+            break;
+        case 0x100: case 0x108: case 0x110: case 0x118: { // BRZ/BRNZ/BRHZ/BRHNZ
+            const auto scalar = Word(state_.reg(rt), 3);
+            const bool zero = (op == 0x110 || op == 0x118) ? (scalar & 0xFFFFU) == 0 : scalar == 0;
+            const bool take = (op == 0x100 || op == 0x110) ? zero : !zero;
+            if (take) { branchTarget = static_cast<std::uint32_t>(pc + SignExtend(instruction >> 7U, 16) * 4); branch = true; }
+            break;
+        }
+        case 0x1A8: case 0x1A9: case 0x128: case 0x129: case 0x12A: case 0x12B: { // indirect branches
+            const auto target = Word(state_.reg(ra), 3) & ~3U;
+            bool take = true;
+            if (op == 0x128 || op == 0x12A) take = Word(state_.reg(rt), 3) == 0;
+            if (op == 0x129 || op == 0x12B) take = Word(state_.reg(rt), 3) != 0;
+            if (op == 0x1A9) SetSplatWord(rt, next);
+            if (take) { branchTarget = target; branch = true; }
+            break;
+        }
+        case 0x00D: { // RDCH; blocked reads leave PC unchanged for retry.
+            const unsigned channel = (instruction >> 7U) & 0x7FU;
+            auto& queue = channels_[channel];
+            if (queue.empty()) return StepResult::ChannelBlocked;
+            SetSplatWord(rt, queue.front());
+            queue.pop_front();
+            break;
+        }
+        case 0x00F: { // RCHCNT
+            const unsigned channel = (instruction >> 7U) & 0x7FU;
+            SetSplatWord(rt, ChannelCount(channel));
+            break;
+        }
+        case 0x10D: { // WRCH (host-visible outbound mailbox/channel queue)
+            const unsigned channel = (instruction >> 7U) & 0x7FU;
+            outboundChannels_[channel].push_back(Word(state_.reg(rt), 3));
+            break;
+        }
+        case 0x1F0: { // ORX: reduce OR of four words
+            const auto& a = state_.reg(ra);
+            SetSplatWord(rt, Word(a, 0) | Word(a, 1) | Word(a, 2) | Word(a, 3));
+            break;
+        }
+        default:
+            return StepResult::IllegalInstruction;
+        }
+
+        state_.set_pc(branch ? branchTarget : next);
+        ++totalInstructions_;
+        return StepResult::Executed;
+    }
+
+    RunResult Run(std::uint64_t budget) noexcept {
+        RunResult result{};
+        while (result.instructions < budget) {
+            result.pc = state_.pc();
+            const auto step = Step();
+            if (step == StepResult::Executed || step == StepResult::Stopped) {
+                ++result.instructions;
+                if (step == StepResult::Stopped) {
+                    result.reason = RunStop::Stopped; result.stopCode = stopCode_; return result;
+                }
+                continue;
+            }
+            result.reason = step == StepResult::Halted ? RunStop::Halted :
+                (step == StepResult::ChannelBlocked ? RunStop::ChannelBlocked :
+                (step == StepResult::LocalStoreFault ? RunStop::MemoryFault : RunStop::IllegalInstruction));
+            return result;
+        }
+        result.pc = state_.pc();
+        result.reason = RunStop::Budget;
+        return result;
+    }
+
+    bool TakeOutboundChannel(std::uint32_t channel, std::uint32_t& value) noexcept {
+        auto& queue = outboundChannels_[channel & 127U];
+        if (queue.empty()) return false;
+        value = queue.front(); queue.pop_front(); return true;
+    }
+    void Resume() noexcept { stopped_ = false; halted_ = false; stopCode_ = 0; }
+
+private:
+    static std::uint64_t SignExtend(std::uint32_t value, unsigned bits) noexcept {
+        const std::uint64_t sign = std::uint64_t(1) << (bits - 1U);
+        const std::uint64_t mask = (std::uint64_t(1) << bits) - 1U;
+        return (value & sign) ? ((value & mask) | ~mask) : (value & mask);
+    }
+    static std::uint32_t Word(const Register128& reg, unsigned lane) noexcept {
+        const auto o = (lane & 3U) * 4U;
+        return (std::uint32_t(reg.bytes[o]) << 24U) | (std::uint32_t(reg.bytes[o+1]) << 16U) |
+               (std::uint32_t(reg.bytes[o+2]) << 8U) | reg.bytes[o+3];
+    }
+    static void PutWord(Register128& reg, unsigned lane, std::uint32_t value) noexcept {
+        const auto o = (lane & 3U) * 4U;
+        reg.bytes[o] = static_cast<std::uint8_t>(value >> 24U);
+        reg.bytes[o+1] = static_cast<std::uint8_t>(value >> 16U);
+        reg.bytes[o+2] = static_cast<std::uint8_t>(value >> 8U);
+        reg.bytes[o+3] = static_cast<std::uint8_t>(value);
+    }
+    static void PutHalf(Register128& reg, unsigned lane, std::uint16_t value) noexcept {
+        const auto o = (lane & 7U) * 2U;
+        reg.bytes[o] = static_cast<std::uint8_t>(value >> 8U);
+        reg.bytes[o+1] = static_cast<std::uint8_t>(value);
+    }
+    void SetSplatWord(unsigned target, std::uint32_t value) noexcept {
+        Register128 out{}; for (unsigned i=0;i<4;++i) PutWord(out,i,value); state_.set_reg(target,out);
+    }
+    void SetSplatHalf(unsigned target, std::uint16_t value) noexcept {
+        Register128 out{}; for (unsigned i=0;i<8;++i) PutHalf(out,i,value); state_.set_reg(target,out);
+    }
+    template<class F> void ForWords(unsigned target, F fn, unsigned source = 0x100U) noexcept {
+        const Register128 a = state_.reg(source == 0x100U ? target : source);
+        Register128 out{};
+        for (unsigned lane=0;lane<4;++lane) PutWord(out,lane,fn(lane,Word(a,lane)));
+        state_.set_reg(target,out);
+    }
+    template<class F> void ForHalves(unsigned target, F fn, unsigned source) noexcept {
+        const Register128 a = state_.reg(source);
+        Register128 out{};
+        for (unsigned lane=0;lane<8;++lane) {
+            const auto o=lane*2U;
+            const auto v=static_cast<std::uint16_t>((std::uint16_t(a.bytes[o])<<8U)|a.bytes[o+1]);
+            PutHalf(out,lane,fn(lane,v));
+        }
+        state_.set_reg(target,out);
+    }
+    static bool AlignedDma(std::uint32_t ls, std::uint64_t ea, std::size_t size) noexcept {
+        return size != 0 && size <= kLocalStoreSize && (size & 15U) == 0 &&
+            (ls & 15U) == 0 && (ea & 15U) == 0 &&
+            ls <= kLocalStoreSize && size <= kLocalStoreSize - ls;
+    }
+
+    State& state_;
+    memory::AddressSpace* mainMemory_ = nullptr;
+    std::array<std::deque<std::uint32_t>, 128> channels_{};
+    std::array<std::deque<std::uint32_t>, 128> outboundChannels_{};
+    bool stopped_ = false;
+    bool halted_ = false;
+    std::uint32_t stopCode_ = 0;
+    std::uint64_t totalInstructions_ = 0;
+};
+
+} // namespace spx3::spu
