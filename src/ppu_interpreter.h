@@ -546,14 +546,20 @@ public:
             if (BranchCondition(bo, bi)) state_.pc = target;
             return StepResult::Executed;
         }
-        case 21: { // rlwinm (32-bit rotate and mask)
-            const unsigned sh = (op >> 11) & 31U;
+        case 20: case 21: case 23: { // rlwimi / rlwinm / rlwnm
+            const unsigned sh = primary == 23U
+                ? static_cast<unsigned>(state_.gpr[rb] & 31U)
+                : ((op >> 11) & 31U);
             const unsigned mb = (op >> 6) & 31U;
             const unsigned me = (op >> 1) & 31U;
             const std::uint32_t source = static_cast<std::uint32_t>(state_.gpr[rt]);
-            const std::uint32_t rotated = sh ? ((source << sh) | (source >> (32U - sh))) : source;
+            const std::uint32_t rotated = sh
+                ? ((source << sh) | (source >> (32U - sh))) : source;
             const std::uint32_t mask = static_cast<std::uint32_t>(Mask32(mb, me));
-            state_.gpr[ra] = rotated & mask;
+            if (primary == 20U)
+                state_.gpr[ra] = (state_.gpr[ra] & ~std::uint64_t(mask)) | (rotated & mask);
+            else
+                state_.gpr[ra] = rotated & mask;
             if (op & 1U) SetCrField(0, state_.gpr[ra], 0, true);
             return StepResult::Executed;
         }
