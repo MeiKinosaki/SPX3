@@ -74,6 +74,15 @@ inline bool ReadSymbol(const std::vector<std::uint8_t>& bytes, const Section& ta
     symbol.value = Be64(p + 8);
     return true;
 }
+inline std::size_t RelocationWidth(std::uint32_t type) noexcept {
+    switch (type) {
+    case 0: return 0;
+    case 3: case 4: case 5: case 6: return 2;
+    case 1: case 10: case 26: return 4;
+    case 20: case 21: case 22: case 38: case 44: return 8;
+    default: return 0;
+    }
+}
 inline bool ApplyRelocation(memory::AddressSpace& memory, std::uint64_t place,
                             std::uint32_t type, std::uint64_t symbol,
                             std::int64_t addend, std::uint64_t bias) noexcept {
@@ -220,7 +229,15 @@ inline PrxLoadResult LoadPpuPrx(const std::filesystem::path& path,
         result.detail = "No contiguous LV2 guest range is available for this PRX.";
         return result;
     }
+    if (pageMinimum > allocationBase ||
+        span > static_cast<std::uint64_t>(allocationBase) + span - allocationBase) {
+        addressSpace.Free(allocationBase);
+        result.status = PrxLoadStatus::AddressSpaceExhausted;
+        result.detail = "PRX virtual base cannot be represented inside the LV2 allocation arena.";
+        return result;
+    }
     const std::uint64_t bias = static_cast<std::uint64_t>(allocationBase) - pageMinimum;
+    const std::uint64_t moduleEnd = static_cast<std::uint64_t>(allocationBase) + span;
     const auto rollback = [&addressSpace, allocationBase]() { addressSpace.Free(allocationBase); };
     const std::vector<std::uint8_t> zeros(64U * 1024U, 0);
     for (const auto& segment : image.loadSegments) {
@@ -311,10 +328,13 @@ inline PrxLoadResult LoadPpuPrx(const std::filesystem::path& path,
                 return result;
             }
             const auto place = targetOffset + bias;
-            if (!addressSpace.IsMapped(place, 8, memory::Access::Write)) {
+            const auto relocationWidth = prx_detail::RelocationWidth(type);
+            if (!relocationWidth || place < allocationBase ||
+                place > moduleEnd || relocationWidth > moduleEnd - place ||
+                !addressSpace.IsMapped(place, relocationWidth, memory::Access::Write)) {
                 rollback();
                 result.status = PrxLoadStatus::InvalidRelocation;
-                result.detail = "PRX relocation target is outside mapped module memory.";
+                result.detail = "PRX relocation target is unsupported or outside its allocated module.";
                 return result;
             }
             std::uint64_t symbolValue = 0;
