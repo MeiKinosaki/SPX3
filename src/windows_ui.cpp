@@ -37,6 +37,8 @@
 #include "graphics_backend.h"
 #include "ps3_game_loader.h"
 #include "ps3_syscall_dispatcher.h"
+#include "lv2_runtime.h"
+#include <memory>
 
 #pragma comment(lib, "comctl32.lib")
 #pragma comment(lib, "comdlg32.lib")
@@ -73,6 +75,7 @@ spx3::kernel::SyscallDispatcher g_syscalls;
 spx3::kernel::ProcessIdentity g_process_identity{};
 spx3::kernel::MemoryServicesContext g_memory_services{ &g_guest_memory };
 spx3::ppu::Interpreter g_ppu(g_guest_memory);
+std::unique_ptr<spx3::lv2::Runtime> g_lv2_runtime;
 bool g_ppu_image_loaded = false;
 bool g_ppu_running = false;
 spx3::ppu::State g_ppu_initial_state{};
@@ -727,6 +730,13 @@ void PrepareGameFolderForBoot() {
         g_syscalls.RegisterProcessServices(g_process_identity);
         g_syscalls.RegisterMemoryServices(g_memory_services);
         g_ppu.SetSyscallHandler(&DispatchPs3Syscall, &g_syscalls);
+        g_lv2_runtime = std::make_unique<spx3::lv2::Runtime>(
+            g_guest_memory, g_syscalls, g_process_identity);
+        const std::uint64_t mainStackBase = loadedState.gpr[1] + 4160ULL;
+        if (!g_lv2_runtime->StartProcess(loadedState, mainStackBase, 1024ULL * 1024ULL)) {
+            g_lv2_runtime.reset();
+            g_ppu_image_loaded = false;
+        }
     }
     std::wstring message = L"Resultado: ";
     message += result.status == spx3::loader::GameLoadStatus::ReadyForPpu ? L"ELF carregado na memória" :
@@ -782,6 +792,13 @@ void OpenGameFile() {
         g_syscalls.RegisterProcessServices(g_process_identity);
         g_syscalls.RegisterMemoryServices(g_memory_services);
         g_ppu.SetSyscallHandler(&DispatchPs3Syscall, &g_syscalls);
+        g_lv2_runtime = std::make_unique<spx3::lv2::Runtime>(
+            g_guest_memory, g_syscalls, g_process_identity);
+        const std::uint64_t mainStackBase = loadedState.gpr[1] + 4160ULL;
+        if (!g_lv2_runtime->StartProcess(loadedState, mainStackBase, 1024ULL * 1024ULL)) {
+            g_lv2_runtime.reset();
+            g_ppu_image_loaded = false;
+        }
     }
     std::wstring message = L"Resultado: ";
     message += g_ppu_image_loaded ? L"executável carregado" :
@@ -850,23 +867,22 @@ void StartPpuExecution() {
 }
 void RunPpuSlice() {
     if (!g_ppu_image_loaded || !g_ppu_running) return;
-    const auto run = g_ppu.Run(100000);
-    wchar_t status[256]{};
-    if (run.budgetExhausted) {
-        swprintf_s(status, L"PPU executou %llu instruções; PC=0x%llX. Pressione Iniciar para continuar.",
-            static_cast<unsigned long long>(run.instructions),
-            static_cast<unsigned long long>(run.stopPc));
-    } else {
-        const wchar_t* reason = run.stopReason == spx3::ppu::StepResult::InvalidInstruction ? L"instrução inválida" :
-            (run.stopReason == spx3::ppu::StepResult::Exception ? L"exceção PPU" : L"CPU parada");
-        swprintf_s(status, L"PPU parou: %s após %llu instruções; PC=0x%llX.",
-            reason, static_cast<unsigned long long>(run.instructions),
-            static_cast<unsigned long long>(run.stopPc));
+    if (!g_lv2_runtime) {
+        KillTimer(g_main, 2); g_ppu_running = false;
+        SetStatus(L"Runtime LV2 não inicializado.");
+        return;
     }
+    const auto run = g_lv2_runtime->Run(20000, 100000);
+    wchar_t status[256]{};
+    swprintf_s(status, L"LV2: %llu instruções, %llu trocas, %llu threads ativas, %llu encerradas.",
+        static_cast<unsigned long long>(run.instructions),
+        static_cast<unsigned long long>(run.threadSwitches),
+        static_cast<unsigned long long>(run.runnableThreads),
+        static_cast<unsigned long long>(run.exitedThreads));
     SetStatus(status);
-    if (!run.budgetExhausted) {
-        KillTimer(g_main, 2);
-        g_ppu_running = false;
+    if (run.processExited) {
+        KillTimer(g_main, 2); g_ppu_running = false;
+        SetStatus(L"Processo principal encerrou. Runtime LV2 interrompido.");
     }
 }
 void HandleCommand(UINT id) {
@@ -884,14 +900,19 @@ void HandleCommand(UINT id) {
         break;
     case CMD_STOP:
         KillTimer(g_main, 2); g_ppu_running = false;
+        if (g_lv2_runtime) g_lv2_runtime->StopProcess();
         if (g_ppu_image_loaded) g_ppu.state().halted = true;
-        SetStatus(L"Execução interrompida. Use Reiniciar para retornar ao entry point.");
+        SetStatus(L"Processo LV2 interrompido. Use Reiniciar para retornar ao entry point.");
         break;
     case CMD_RESTART:
         KillTimer(g_main, 2); g_ppu_running = false;
         if (g_ppu_image_loaded) {
             g_ppu.state() = g_ppu_initial_state;
-            SetStatus(L"Estado PPU restaurado ao entry point carregado.");
+            g_lv2_runtime = std::make_unique<spx3::lv2::Runtime>(
+                g_guest_memory, g_syscalls, g_process_identity);
+            const std::uint64_t mainStackBase = g_ppu_initial_state.gpr[1] + 4160ULL;
+            g_lv2_runtime->StartProcess(g_ppu_initial_state, mainStackBase, 1024ULL * 1024ULL);
+            SetStatus(L"Processo LV2 reiniciado no entry point carregado.");
         } else SetStatus(L"Nenhum executável carregado.");
         break;
     case CMD_CPU_SETTINGS: case CMD_GPU_SETTINGS: case CMD_AUDIO_SETTINGS:
