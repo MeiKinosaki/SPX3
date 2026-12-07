@@ -18,6 +18,12 @@ enum class PrxLoadStatus {
     AddressSpaceExhausted, MemoryCommitLimit, InvalidRelocation
 };
 
+struct PrxExportRecord {
+    std::string name;
+    std::uint64_t address = 0;
+    std::uint8_t binding = 0;
+};
+
 struct PrxModule {
     std::filesystem::path path;
     std::uint64_t allocationBase = 0;
@@ -25,6 +31,7 @@ struct PrxModule {
     std::uint64_t loadBias = 0;
     std::uint64_t entry = 0;
     std::string name;
+    std::vector<struct PrxExportRecord> exports;
     bool loaded = false;
 };
 
@@ -284,6 +291,45 @@ inline PrxLoadResult LoadPpuPrx(const std::filesystem::path& path,
             return result;
         }
     }
+    // Publish defined global/weak symbols from dynamic and regular symbol tables.
+    for (const auto& symbolTable : sections) {
+        if (symbolTable.type != 2 && symbolTable.type != 11) continue;
+        if (symbolTable.link >= sections.size() || sections[symbolTable.link].type != 3 ||
+            symbolTable.entrySize < 24 || symbolTable.size % symbolTable.entrySize) {
+            rollback();
+            result.status = PrxLoadStatus::InvalidElf;
+            result.detail = "PRX export symbol table is malformed.";
+            return result;
+        }
+        const auto& strings = sections[symbolTable.link];
+        if (!prx_detail::Range(strings.offset, strings.size, bytes.size())) {
+            rollback();
+            result.status = PrxLoadStatus::InvalidElf;
+            result.detail = "PRX export string table is outside the file.";
+            return result;
+        }
+        const auto count = symbolTable.size / symbolTable.entrySize;
+        for (std::uint64_t index = 0; index < count; ++index) {
+            prx_detail::Symbol symbol;
+            if (!prx_detail::ReadSymbol(bytes, symbolTable, static_cast<std::uint32_t>(index), symbol)) {
+                rollback();
+                result.status = PrxLoadStatus::InvalidElf;
+                result.detail = "PRX export symbol entry is malformed.";
+                return result;
+            }
+            const auto* raw = bytes.data() + static_cast<std::size_t>(
+                symbolTable.offset + index * symbolTable.entrySize);
+            const std::uint8_t binding = static_cast<std::uint8_t>(raw[4] >> 4);
+            if ((binding != 1 && binding != 2) || symbol.section == 0 || symbol.name == 0)
+                continue;
+            std::string name;
+            if (!prx_detail::ReadString(bytes, strings, symbol.name, name) || name.empty()) continue;
+            const std::uint64_t address = symbol.section == 0xFFF1U
+                ? symbol.value : symbol.value + bias;
+            module.exports.push_back({std::move(name), address, binding});
+        }
+    }
+
     for (const auto& relocationSection : sections) {
         if (relocationSection.type != 4) continue; // SHT_RELA
         if (relocationSection.entrySize < 24 || relocationSection.size % relocationSection.entrySize ||
