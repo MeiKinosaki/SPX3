@@ -191,6 +191,8 @@ public:
         if (lhs == rhs) nibble = 0x2U;
         else if (signedCompare ? static_cast<std::int64_t>(lhs) < static_cast<std::int64_t>(rhs) : lhs < rhs) nibble = 0x8U;
         else nibble = 0x4U;
+        // CR field bit 0 mirrors the sticky XER[SO] summary bit.
+        if ((state_.xer & (1U << 31U)) != 0) nibble |= 0x1U;
         state_.cr = (state_.cr & ~(0xFU << shift)) | (nibble << shift);
     }
     static std::uint32_t FloatBits(float value) noexcept {
@@ -741,8 +743,19 @@ public:
                 return StepResult::Executed;
             }
             if (xo == 794U) { const unsigned sh=static_cast<unsigned>(state_.gpr[rb]&63U); state_.gpr[ra]=static_cast<std::uint64_t>(static_cast<std::int64_t>(state_.gpr[rt]) >> sh); return StepResult::Executed; } // srad
-            if (xo == 233U) { state_.gpr[rt]=state_.gpr[ra]*state_.gpr[rb]; return StepResult::Executed; } // mulld
-            if (xo == 235U) { const auto v=static_cast<std::uint32_t>(state_.gpr[ra])*static_cast<std::uint32_t>(state_.gpr[rb]); state_.gpr[rt]=static_cast<std::uint64_t>(static_cast<std::int64_t>(static_cast<std::int32_t>(v))); return StepResult::Executed; } // mullw
+            if (xo == 233U) { // mulld
+                state_.gpr[rt] = state_.gpr[ra] * state_.gpr[rb];
+                if (op & 1U) SetCrField(0, state_.gpr[rt], 0, true);
+                return StepResult::Executed;
+            }
+            if (xo == 235U) { // mullw: signed 32-bit product, sign-extended to 64 bits
+                const std::int64_t lhs = static_cast<std::int32_t>(state_.gpr[ra]);
+                const std::int64_t rhs = static_cast<std::int32_t>(state_.gpr[rb]);
+                const std::int64_t product = lhs * rhs;
+                state_.gpr[rt] = static_cast<std::uint64_t>(product);
+                if (op & 1U) SetCrField(0, state_.gpr[rt], 0, true);
+                return StepResult::Executed;
+            }
             if (xo == 457U || xo == 459U || xo == 489U || xo == 491U) {
                 const bool word=(xo==459U || xo==491U), isUnsigned=(xo==457U || xo==459U);
                 if (word) {
@@ -757,14 +770,22 @@ public:
                 }
                 return StepResult::Executed;
             }
-            if (xo == 104U) { // neg: two's-complement negate
+            if (xo == 104U) { // neg
                 const std::uint64_t result = 0ULL - state_.gpr[ra];
                 state_.gpr[rt] = result;
                 if (op & 1U) SetCrField(0, result, 0, true);
                 return StepResult::Executed;
             }
-            if (xo == 40U) { state_.gpr[rt] = state_.gpr[rb] - state_.gpr[ra]; return StepResult::Executed; } // subf
-            if (xo == 266U) { state_.gpr[rt] = state_.gpr[ra] + state_.gpr[rb]; return StepResult::Executed; } // add
+            if (xo == 40U) { // subf
+                state_.gpr[rt] = state_.gpr[rb] - state_.gpr[ra];
+                if (op & 1U) SetCrField(0, state_.gpr[rt], 0, true);
+                return StepResult::Executed;
+            }
+            if (xo == 266U) { // add
+                state_.gpr[rt] = state_.gpr[ra] + state_.gpr[rb];
+                if (op & 1U) SetCrField(0, state_.gpr[rt], 0, true);
+                return StepResult::Executed;
+            }
             if (xo == 0U) { SetCrField((op >> 23) & 7U, state_.gpr[ra], state_.gpr[rb], true); return StepResult::Executed; } // cmp
             if (xo == 32U) { SetCrField((op >> 23) & 7U, state_.gpr[ra], state_.gpr[rb], false); return StepResult::Executed; } // cmpl
             if (xo == 28U) { state_.gpr[ra] = state_.gpr[rt] & state_.gpr[rb]; if (op & 1U) SetCrField(0, state_.gpr[ra], 0, true); return StepResult::Executed; } // and
