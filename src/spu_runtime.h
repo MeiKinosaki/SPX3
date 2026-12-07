@@ -1,0 +1,178 @@
+#pragma once
+#include "ps3_address_space.h"
+#include "spu_interpreter.h"
+#include "spu_state.h"
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <map>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace spx3::spu {
+
+// Process-owned SPU execution domain. Each SPU has an independent 256 KiB
+// local store, register file, channel queues and instruction stream.
+class Runtime {
+public:
+    struct UnitInfo {
+        std::uint32_t id = 0;
+        std::string name;
+        std::uint32_t entry = 0;
+        bool active = false;
+        bool stopped = false;
+        std::uint32_t stopCode = 0;
+        std::uint64_t instructions = 0;
+    };
+    struct RunSummary {
+        std::uint64_t instructions = 0;
+        std::uint32_t unitsScheduled = 0;
+        std::uint32_t stoppedUnits = 0;
+        std::uint32_t faultedUnits = 0;
+    };
+
+    explicit Runtime(memory::AddressSpace& memory) noexcept : memory_(memory) {}
+
+    std::uint32_t CreateUnit(const std::string& name, std::uint32_t entry = 0) {
+        const std::uint32_t id = nextId_++;
+        auto unit = std::make_unique<Unit>();
+        unit->info.id = id;
+        unit->info.name = name;
+        unit->info.entry = entry & ~3U;
+        unit->state.set_pc(unit->info.entry);
+        unit->cpu = std::make_unique<Interpreter>(unit->state, &memory_);
+        units_.emplace(id, std::move(unit));
+        return id;
+    }
+
+    bool DestroyUnit(std::uint32_t id) noexcept {
+        return units_.erase(id) != 0;
+    }
+
+    void DestroyAll() noexcept { units_.clear(); }
+
+    bool LoadProgram(std::uint32_t id, std::uint32_t localStoreAddress,
+                     const void* bytes, std::size_t size, std::uint32_t entry) noexcept {
+        auto* unit = Find(id);
+        if (!unit || !bytes || !size || (localStoreAddress & 3U) ||
+            (size & 3U) || localStoreAddress > kLocalStoreSize ||
+            size > kLocalStoreSize - localStoreAddress) return false;
+        if (!unit->state.WriteLocalStore(localStoreAddress, bytes, size)) return false;
+        unit->info.entry = entry & ~3U;
+        unit->state.set_pc(unit->info.entry);
+        unit->cpu->Resume();
+        unit->info.active = true;
+        unit->info.stopped = false;
+        unit->faulted = false;
+        unit->info.stopCode = 0;
+        return true;
+    }
+
+    bool LoadProgram(std::uint32_t id, const std::vector<std::uint8_t>& bytes,
+                     std::uint32_t entry = 0) noexcept {
+        return LoadProgram(id, 0, bytes.data(), bytes.size(), entry);
+    }
+
+    bool WriteLocalStore(std::uint32_t id, std::uint32_t address,
+                         const void* bytes, std::size_t size) noexcept {
+        auto* unit = Find(id);
+        return unit && unit->state.WriteLocalStore(address, bytes, size);
+    }
+    bool ReadLocalStore(std::uint32_t id, std::uint32_t address,
+                        void* bytes, std::size_t size) const noexcept {
+        const auto* unit = Find(id);
+        return unit && unit->state.ReadLocalStore(address, bytes, size);
+    }
+
+    bool PushInboundChannel(std::uint32_t id, std::uint32_t channel,
+                            std::uint32_t value) {
+        auto* unit = Find(id);
+        if (!unit) return false;
+        unit->cpu->PushChannel(channel, value);
+        unit->info.active = true;
+        return true;
+    }
+    bool ReadOutboundChannel(std::uint32_t id, std::uint32_t channel,
+                             std::uint32_t& value) noexcept {
+        auto* unit = Find(id);
+        return unit && unit->cpu->TakeOutboundChannel(channel, value);
+    }
+
+    RunSummary Run(std::uint64_t perUnitBudget = 2048,
+                   std::uint64_t totalBudget = 32768) noexcept {
+        RunSummary summary{};
+        if (units_.empty() || !perUnitBudget || !totalBudget) return summary;
+        std::vector<std::uint32_t> order;
+        order.reserve(units_.size());
+        for (const auto& item : units_)
+            if (item.second->info.active && !item.second->info.stopped && !item.second->faulted)
+                order.push_back(item.first);
+        if (order.empty()) return summary;
+        const std::size_t start = roundRobinCursor_ % order.size();
+        for (std::size_t n = 0; n < order.size() && summary.instructions < totalBudget; ++n) {
+            const auto id = order[(start + n) % order.size()];
+            auto* unit = Find(id);
+            if (!unit) continue;
+            const auto budget = std::min(perUnitBudget, totalBudget - summary.instructions);
+            const auto result = unit->cpu->Run(budget);
+            summary.instructions += result.instructions;
+            unit->info.instructions += result.instructions;
+            ++summary.unitsScheduled;
+            if (result.reason == RunStop::Stopped) {
+                unit->info.stopped = true;
+                unit->info.stopCode = result.stopCode;
+                ++summary.stoppedUnits;
+            } else if (result.reason == RunStop::IllegalInstruction ||
+                       result.reason == RunStop::MemoryFault) {
+                unit->faulted = true;
+                ++summary.faultedUnits;
+            } else if (result.reason == RunStop::ChannelBlocked) {
+                // Keep the context runnable: an external mailbox/channel
+                // write can satisfy the blocked read on the next scheduler pass.
+            }
+        }
+        roundRobinCursor_ = (start + 1U) % order.size();
+        return summary;
+    }
+
+    bool DmaGet(std::uint32_t id, std::uint32_t lsAddress,
+                std::uint64_t effectiveAddress, std::size_t size) noexcept {
+        auto* unit = Find(id);
+        return unit && unit->cpu->DmaGet(lsAddress, effectiveAddress, size);
+    }
+    bool DmaPut(std::uint32_t id, std::uint32_t lsAddress,
+                std::uint64_t effectiveAddress, std::size_t size) noexcept {
+        auto* unit = Find(id);
+        return unit && unit->cpu->DmaPut(lsAddress, effectiveAddress, size);
+    }
+
+    const UnitInfo* GetUnitInfo(std::uint32_t id) const noexcept {
+        const auto* unit = Find(id);
+        return unit ? &unit->info : nullptr;
+    }
+    std::size_t UnitCount() const noexcept { return units_.size(); }
+
+private:
+    struct Unit {
+        UnitInfo info;
+        State state;
+        std::unique_ptr<Interpreter> cpu;
+        bool faulted = false;
+    };
+    Unit* Find(std::uint32_t id) noexcept {
+        const auto it = units_.find(id);
+        return it == units_.end() ? nullptr : it->second.get();
+    }
+    const Unit* Find(std::uint32_t id) const noexcept {
+        const auto it = units_.find(id);
+        return it == units_.end() ? nullptr : it->second.get();
+    }
+
+    memory::AddressSpace& memory_;
+    std::map<std::uint32_t, std::unique_ptr<Unit>> units_;
+    std::uint32_t nextId_ = 1;
+    std::size_t roundRobinCursor_ = 0;
+};
+
+} // namespace spx3::spu
