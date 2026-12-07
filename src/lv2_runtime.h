@@ -293,8 +293,14 @@ private:
             state.gpr[3] = kernel::kCellEinval;
             return true;
         }
-        if (std::find(mutex.waiters.begin(), mutex.waiters.end(), callerId) == mutex.waiters.end())
-            mutex.waiters.push_back(callerId);
+        if (std::find(mutex.waiters.begin(), mutex.waiters.end(), callerId) == mutex.waiters.end()) {
+            try {
+                mutex.waiters.push_back(callerId);
+            } catch (...) {
+                state.gpr[3] = kernel::kCellEnomem;
+                return true;
+            }
+        }
         thread->second->blockRequested = true;
         state.halted = true;
         return true;
