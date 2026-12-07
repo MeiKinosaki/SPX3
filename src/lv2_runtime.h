@@ -1,0 +1,379 @@
+#pragma once
+#include "ppu_interpreter.h"
+#include "ps3_address_space.h"
+#include "ps3_syscall_dispatcher.h"
+#include <algorithm>
+#include <cstdint>
+#include <deque>
+#include <map>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace spx3::lv2 {
+
+enum class ThreadStatus : std::uint8_t { Ready, Running, Sleeping, Exited, Detached };
+struct ThreadInfo {
+    std::uint64_t id = 0;
+    std::uint64_t entry = 0;
+    std::uint64_t stackBase = 0;
+    std::uint64_t stackSize = 0;
+    std::uint64_t returnValue = 0;
+    std::uint64_t wakeTick = 0;
+    std::uint32_t priority = 1001;
+    ThreadStatus status = ThreadStatus::Ready;
+    std::string name;
+};
+
+class Runtime {
+public:
+    Runtime(memory::AddressSpace& memory, kernel::SyscallDispatcher& services,
+            kernel::ProcessIdentity& process) noexcept
+        : memory_(memory), services_(services), process_(process) {}
+
+    bool StartProcess(const ppu::State& initial, std::uint64_t stackBase,
+                      std::uint64_t stackSize, const std::string& name = "main") {
+        threads_.clear();
+        nextThreadId_ = 1;
+        tick_ = 0;
+        auto thread = std::make_unique<Thread>();
+        thread->info.id = nextThreadId_++;
+        thread->info.entry = initial.pc;
+        thread->info.stackBase = stackBase;
+        thread->info.stackSize = stackSize;
+        thread->info.priority = 1001;
+        thread->info.name = name;
+        thread->cpu = std::make_unique<ppu::Interpreter>(memory_);
+        thread->cpu->state() = initial;
+        thread->context.runtime = this;
+        thread->context.threadId = thread->info.id;
+        thread->cpu->SetSyscallHandler(&Runtime::DispatchSyscall, &thread->context);
+        mainThreadId_ = thread->info.id;
+        process_.processId = 1;
+        threads_.emplace(thread->info.id, std::move(thread));
+        return true;
+    }
+
+    void StopProcess() noexcept {
+        for (auto& item : threads_) {
+            auto& thread = *item.second;
+            if (thread.info.stackBase && thread.info.id != mainThreadId_)
+                memory_.Free(thread.info.stackBase);
+        }
+        threads_.clear();
+        mainThreadId_ = 0;
+        currentThreadId_ = 0;
+    }
+
+    struct RunSummary {
+        std::uint64_t instructions = 0;
+        std::uint64_t threadSwitches = 0;
+        std::uint64_t runnableThreads = 0;
+        std::uint64_t exitedThreads = 0;
+        bool processExited = false;
+    };
+
+    RunSummary Run(std::uint64_t instructionBudgetPerThread = 20000,
+                   std::uint64_t totalBudget = 200000) {
+        RunSummary summary;
+        if (threads_.empty()) { summary.processExited = true; return summary; }
+        ++tick_;
+        WakeSleepingThreads();
+        std::vector<std::uint64_t> order;
+        order.reserve(threads_.size());
+        for (const auto& item : threads_)
+            if (item.second->info.status == ThreadStatus::Ready ||
+                item.second->info.status == ThreadStatus::Running)
+                order.push_back(item.first);
+        std::sort(order.begin(), order.end(), [this](std::uint64_t a, std::uint64_t b) {
+            const auto& x = threads_.at(a)->info;
+            const auto& y = threads_.at(b)->info;
+            return x.priority == y.priority ? a < b : x.priority < y.priority;
+        });
+        for (const auto id : order) {
+            if (summary.instructions >= totalBudget) break;
+            auto it = threads_.find(id);
+            if (it == threads_.end()) continue;
+            Thread& thread = *it->second;
+            if (thread.info.status != ThreadStatus::Ready &&
+                thread.info.status != ThreadStatus::Running) continue;
+            currentThreadId_ = id;
+            thread.info.status = ThreadStatus::Running;
+            const auto budget = std::min(instructionBudgetPerThread,
+                                         totalBudget - summary.instructions);
+            auto result = thread.cpu->Run(budget);
+            summary.instructions += result.instructions;
+            if (thread.exitRequested) {
+                thread.info.status = thread.detached ? ThreadStatus::Detached : ThreadStatus::Exited;
+                thread.info.returnValue = thread.exitValue;
+                ReleaseJoiners(id);
+            } else if (thread.yieldRequested || result.stopReason == ppu::StepResult::Halted) {
+                thread.cpu->state().halted = false;
+                thread.info.status = ThreadStatus::Ready;
+                thread.yieldRequested = false;
+            } else if (result.stopReason == ppu::StepResult::InvalidInstruction ||
+                       result.stopReason == ppu::StepResult::MemoryFault ||
+                       result.stopReason == ppu::StepResult::Exception) {
+                thread.info.status = ThreadStatus::Exited;
+                thread.info.returnValue = kernel::kCellEnosys;
+                ReleaseJoiners(id);
+            } else {
+                thread.info.status = ThreadStatus::Ready;
+            }
+            ++summary.threadSwitches;
+        }
+        currentThreadId_ = 0;
+        for (const auto& item : threads_) {
+            if (item.second->info.status == ThreadStatus::Ready ||
+                item.second->info.status == ThreadStatus::Running ||
+                item.second->info.status == ThreadStatus::Sleeping)
+                ++summary.runnableThreads;
+            if (item.second->info.status == ThreadStatus::Exited ||
+                item.second->info.status == ThreadStatus::Detached)
+                ++summary.exitedThreads;
+        }
+        const auto main = threads_.find(mainThreadId_);
+        summary.processExited = main == threads_.end() ||
+            main->second->info.status == ThreadStatus::Exited ||
+            main->second->info.status == ThreadStatus::Detached;
+        return summary;
+    }
+
+    bool ProcessRunning() const noexcept {
+        const auto it = threads_.find(mainThreadId_);
+        return it != threads_.end() &&
+            it->second->info.status != ThreadStatus::Exited &&
+            it->second->info.status != ThreadStatus::Detached;
+    }
+    std::uint64_t MainThreadId() const noexcept { return mainThreadId_; }
+    std::size_t ThreadCount() const noexcept { return threads_.size(); }
+    const ThreadInfo* FindThread(std::uint64_t id) const noexcept {
+        const auto it = threads_.find(id);
+        return it == threads_.end() ? nullptr : &it->second->info;
+    }
+
+private:
+    struct ThreadContext { Runtime* runtime = nullptr; std::uint64_t threadId = 0; };
+    struct Thread {
+        ThreadInfo info;
+        std::unique_ptr<ppu::Interpreter> cpu;
+        ThreadContext context;
+        bool exitRequested = false;
+        bool yieldRequested = false;
+        bool detached = false;
+        std::uint64_t exitValue = 0;
+        std::uint64_t joinTarget = 0;
+    };
+
+    static bool DispatchSyscall(ppu::State& state, void* opaque) noexcept {
+        auto* context = static_cast<ThreadContext*>(opaque);
+        return context && context->runtime &&
+            context->runtime->DispatchThreadSyscall(state, context->threadId);
+    }
+    bool DispatchThreadSyscall(ppu::State& state, std::uint64_t callerId) noexcept {
+        switch (state.gpr[11]) {
+        case 41: return ThreadCreate(state);
+        case 42: return ThreadExit(state, callerId);
+        case 43: return ThreadYield(state, callerId);
+        case 44: return ThreadJoin(state, callerId);
+        case 45: return ThreadDetach(state);
+        case 46: return ThreadGetId(state, callerId);
+        case 47: return ThreadGetPriority(state);
+        case 48: return ThreadSetPriority(state);
+        case 49: return ThreadGetStackInformation(state);
+        default: return services_.Dispatch(state);
+        }
+    }
+    bool ThreadCreate(ppu::State& state) noexcept {
+        const std::uint64_t outputId = state.gpr[3];
+        const std::uint64_t entry = state.gpr[4];
+        const std::uint64_t argument = state.gpr[5];
+        const std::uint64_t argument2 = state.gpr[6];
+        const std::uint32_t priority = static_cast<std::uint32_t>(state.gpr[7]);
+        const std::uint64_t requestedStack = state.gpr[8];
+        const std::uint64_t flags = state.gpr[9];
+        const std::uint64_t nameAddress = state.gpr[10];
+        if (!memory_.IsMapped(outputId, 8, memory::Access::Write) ||
+            !memory_.IsMapped(entry, 4, memory::Access::Read) ||
+            priority < 0x100U || priority > 0xFFFFFFFFU ||
+            (flags & ~0x7ULL) != 0) {
+            state.gpr[3] = kernel::kCellEinval; return true;
+        }
+        const std::uint64_t stackSize = std::max<std::uint64_t>(requestedStack, 64U * 1024U);
+        if (stackSize > 8U * 1024U * 1024U || stackSize % 0x10000ULL) {
+            state.gpr[3] = kernel::kCellEinval; return true;
+        }
+        std::string name = "ppu-thread";
+        if (nameAddress && memory_.IsMapped(nameAddress, 1, memory::Access::Read)) {
+            name.clear();
+            for (std::size_t i = 0; i < 32; ++i) {
+                std::uint8_t ch = 0;
+                if (!memory_.Read(nameAddress + i, &ch, 1)) break;
+                if (!ch) break;
+                name.push_back(static_cast<char>(ch));
+            }
+            if (name.empty()) name = "ppu-thread";
+        }
+        std::uint32_t stackBase = 0;
+        if (!memory_.Allocate(stackSize, 0x10000ULL, stackBase)) {
+            state.gpr[3] = kernel::kCellEnomem; return true;
+        }
+        auto thread = std::make_unique<Thread>();
+        const std::uint64_t id = nextThreadId_++;
+        thread->info.id = id;
+        thread->info.entry = entry;
+        thread->info.stackBase = stackBase;
+        thread->info.stackSize = stackSize;
+        thread->info.priority = priority;
+        thread->info.name = std::move(name);
+        thread->cpu = std::make_unique<ppu::Interpreter>(memory_);
+        auto& child = thread->cpu->state();
+        child.pc = entry;
+        child.gpr[1] = (static_cast<std::uint64_t>(stackBase) + stackSize - 0x100ULL) & ~15ULL;
+        child.gpr[3] = argument;
+        child.gpr[4] = argument2;
+        child.lr = 0;
+        thread->context.runtime = this;
+        thread->context.threadId = id;
+        thread->cpu->SetSyscallHandler(&Runtime::DispatchSyscall, &thread->context);
+        if (!memory_.Write64(outputId, id)) {
+            memory_.Free(stackBase);
+            state.gpr[3] = kernel::kCellEinval; return true;
+        }
+        threads_.emplace(id, std::move(thread));
+        state.gpr[3] = 0;
+        return true;
+    }
+    bool ThreadExit(ppu::State& state, std::uint64_t callerId) noexcept {
+        auto it = threads_.find(callerId);
+        if (it == threads_.end()) { state.gpr[3] = kernel::kCellEinval; return true; }
+        it->second->exitRequested = true;
+        it->second->exitValue = state.gpr[3];
+        state.halted = true;
+        return true;
+    }
+    bool ThreadYield(ppu::State& state, std::uint64_t callerId) noexcept {
+        auto it = threads_.find(callerId);
+        if (it == threads_.end()) { state.gpr[3] = kernel::kCellEinval; return true; }
+        it->second->yieldRequested = true;
+        state.halted = true;
+        state.gpr[3] = 0;
+        return true;
+    }
+    bool ThreadJoin(ppu::State& state, std::uint64_t callerId) noexcept {
+        const auto targetId = state.gpr[3];
+        const auto output = state.gpr[4];
+        auto target = threads_.find(targetId);
+        auto caller = threads_.find(callerId);
+        if (target == threads_.end() || caller == threads_.end() || targetId == callerId ||
+            !memory_.IsMapped(output, 8, memory::Access::Write)) {
+            state.gpr[3] = kernel::kCellEinval; return true;
+        }
+        if (target->second->info.status != ThreadStatus::Exited &&
+            target->second->info.status != ThreadStatus::Detached) {
+            caller->second->info.status = ThreadStatus::Sleeping;
+            caller->second->joinTarget = targetId;
+            return true;
+        }
+        memory_.Write64(output, target->second->info.returnValue);
+        state.gpr[3] = 0;
+        return true;
+    }
+    bool ThreadDetach(ppu::State& state) noexcept {
+        auto it = threads_.find(state.gpr[3]);
+        if (it == threads_.end() || it->first == mainThreadId_) {
+            state.gpr[3] = kernel::kCellEinval; return true;
+        }
+        it->second->detached = true;
+        if (it->second->info.status == ThreadStatus::Exited) {
+            it->second->info.status = ThreadStatus::Detached;
+            memory_.Free(it->second->info.stackBase);
+        }
+        state.gpr[3] = 0;
+        return true;
+    }
+    bool ThreadGetId(ppu::State& state, std::uint64_t callerId) noexcept {
+        const auto output = state.gpr[3];
+        if (!memory_.IsMapped(output, 8, memory::Access::Write)) {
+            state.gpr[3] = kernel::kCellEinval; return true;
+        }
+        state.gpr[3] = memory_.Write64(output, callerId) ? 0 : kernel::kCellEinval;
+        return true;
+    }
+    bool ThreadGetPriority(ppu::State& state) noexcept {
+        const auto id = state.gpr[3], output = state.gpr[4];
+        const auto it = threads_.find(id);
+        if (it == threads_.end() || !memory_.IsMapped(output, 4, memory::Access::Write)) {
+            state.gpr[3] = kernel::kCellEinval; return true;
+        }
+        state.gpr[3] = memory_.Write32(output, it->second->info.priority) ? 0 : kernel::kCellEinval;
+        return true;
+    }
+    bool ThreadSetPriority(ppu::State& state) noexcept {
+        const auto id = state.gpr[3];
+        const auto priority = static_cast<std::uint32_t>(state.gpr[4]);
+        const auto it = threads_.find(id);
+        if (it == threads_.end() || priority < 0x100U) {
+            state.gpr[3] = kernel::kCellEinval; return true;
+        }
+        it->second->info.priority = priority;
+        state.gpr[3] = 0;
+        return true;
+    }
+    bool ThreadGetStackInformation(ppu::State& state) noexcept {
+        const auto id = state.gpr[3], output = state.gpr[4];
+        const auto it = threads_.find(id);
+        if (it == threads_.end() || !memory_.IsMapped(output, 16, memory::Access::Write)) {
+            state.gpr[3] = kernel::kCellEinval; return true;
+        }
+        if (!memory_.Write64(output, it->second->info.stackBase) ||
+            !memory_.Write64(output + 8, it->second->info.stackSize)) {
+            state.gpr[3] = kernel::kCellEinval; return true;
+        }
+        state.gpr[3] = 0;
+        return true;
+    }
+    void WakeSleepingThreads() noexcept {
+        for (auto& item : threads_) {
+            Thread& thread = *item.second;
+            if (thread.info.status != ThreadStatus::Sleeping) continue;
+            if (thread.joinTarget) {
+                const auto target = threads_.find(thread.joinTarget);
+                if (target != threads_.end() &&
+                    (target->second->info.status == ThreadStatus::Exited ||
+                     target->second->info.status == ThreadStatus::Detached)) {
+                    thread.cpu->state().gpr[3] = memory_.Write64(
+                        thread.cpu->state().gpr[4], target->second->info.returnValue) ? 0 : kernel::kCellEinval;
+                    thread.joinTarget = 0;
+                    thread.info.status = ThreadStatus::Ready;
+                }
+            } else if (tick_ >= thread.info.wakeTick) {
+                thread.info.status = ThreadStatus::Ready;
+            }
+        }
+    }
+    void ReleaseJoiners(std::uint64_t targetId) noexcept {
+        for (auto& item : threads_) {
+            Thread& thread = *item.second;
+            if (thread.info.status != ThreadStatus::Sleeping || thread.joinTarget != targetId) continue;
+            const auto target = threads_.find(targetId);
+            if (target != threads_.end()) {
+                thread.cpu->state().gpr[3] = memory_.Write64(
+                    thread.cpu->state().gpr[4], target->second->info.returnValue) ? 0 : kernel::kCellEinval;
+            }
+            thread.joinTarget = 0;
+            thread.info.status = ThreadStatus::Ready;
+        }
+    }
+
+    memory::AddressSpace& memory_;
+    kernel::SyscallDispatcher& services_;
+    kernel::ProcessIdentity& process_;
+    std::map<std::uint64_t, std::unique_ptr<Thread>> threads_;
+    std::uint64_t nextThreadId_ = 1;
+    std::uint64_t mainThreadId_ = 0;
+    std::uint64_t currentThreadId_ = 0;
+    std::uint64_t tick_ = 0;
+};
+
+} // namespace spx3::lv2
