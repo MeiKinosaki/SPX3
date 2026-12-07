@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <algorithm>
 #include <vector>
 
 namespace spx3::spu {
@@ -18,6 +19,8 @@ struct Register128 {
 class State {
 public:
     State() : local_store_(kLocalStoreSize, 0) {}
+
+    void ClearLocalStore() noexcept { std::fill(local_store_.begin(), local_store_.end(), 0); }
 
     std::uint32_t pc() const noexcept { return pc_; }
     void set_pc(std::uint32_t value) noexcept { pc_ = value & ~3U; }
