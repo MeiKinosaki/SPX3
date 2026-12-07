@@ -106,6 +106,99 @@ public:
         exports_.clear();
     }
 
+    struct DirectoryLoadSummary {
+        std::size_t discovered = 0;
+        std::size_t loaded = 0;
+        std::size_t unresolved = 0;
+        std::size_t rejected = 0;
+        std::vector<std::string> details;
+    };
+
+    // Load a firmware/game module directory in dependency-friendly passes.
+    // A module that initially has unresolved imports is retried after other
+    // modules have published their exports. Encrypted SELF/SPR​X containers
+    // remain rejected by LoadPpuPrx; this routine does not bypass encryption.
+    DirectoryLoadSummary LoadDirectory(const std::filesystem::path& directory,
+                                       bool recursive = true) {
+        DirectoryLoadSummary summary;
+        std::error_code ec;
+        if (!std::filesystem::is_directory(directory, ec) || ec) {
+            summary.rejected = 1;
+            summary.details.push_back("Module search path is not a readable directory.");
+            return summary;
+        }
+        std::vector<std::filesystem::path> candidates;
+        const auto accept = [](const std::filesystem::path& file) {
+            auto extension = file.extension().u8string();
+            std::transform(extension.begin(), extension.end(), extension.begin(),
+                [](unsigned char c) { return static_cast<char>(
+                    c >= 'A' && c <= 'Z' ? c + ('a' - 'A') : c); });
+            return extension == ".sprx" || extension == ".prx" || extension == ".elf";
+        };
+        try {
+            if (recursive) {
+                for (std::filesystem::recursive_directory_iterator it(
+                         directory, std::filesystem::directory_options::skip_permission_denied, ec), end;
+                     it != end; it.increment(ec)) {
+                    if (ec) { ec.clear(); continue; }
+                    if (it->is_regular_file(ec) && !ec && accept(it->path()))
+                        candidates.push_back(it->path());
+                    ec.clear();
+                }
+            } else {
+                for (std::filesystem::directory_iterator it(
+                         directory, std::filesystem::directory_options::skip_permission_denied, ec), end;
+                     it != end; it.increment(ec)) {
+                    if (ec) { ec.clear(); continue; }
+                    if (it->is_regular_file(ec) && !ec && accept(it->path()))
+                        candidates.push_back(it->path());
+                    ec.clear();
+                }
+            }
+            std::sort(candidates.begin(), candidates.end());
+        } catch (...) {
+            summary.rejected = 1;
+            summary.details.push_back("Host filesystem enumeration failed.");
+            return summary;
+        }
+        summary.discovered = candidates.size();
+        std::vector<std::filesystem::path> pending;
+        pending.reserve(candidates.size());
+        for (const auto& candidate : candidates) {
+            if (Find(candidate)) continue;
+            pending.push_back(candidate);
+        }
+        // Revisit unresolved modules after each pass: dependencies later in
+        // lexical order can now satisfy imports of modules encountered earlier.
+        bool madeProgress = true;
+        while (!pending.empty() && madeProgress) {
+            madeProgress = false;
+            std::vector<std::filesystem::path> next;
+            next.reserve(pending.size());
+            for (const auto& candidate : pending) {
+                auto loaded = Load(candidate);
+                if (loaded.status == PrxLoadStatus::Loaded) {
+                    ++summary.loaded;
+                    madeProgress = true;
+                } else if (loaded.status == PrxLoadStatus::UnresolvedImport) {
+                    next.push_back(candidate);
+                } else {
+                    ++summary.rejected;
+                    if (summary.details.size() < 64)
+                        summary.details.push_back(candidate.filename().u8string() + ": " + loaded.detail);
+                }
+            }
+            pending = std::move(next);
+        }
+        summary.unresolved = pending.size();
+        for (const auto& candidate : pending) {
+            if (summary.details.size() >= 64) break;
+            summary.details.push_back(candidate.filename().u8string() +
+                ": imports remain unresolved after loading available modules.");
+        }
+        return summary;
+    }
+
     const PrxModule* Find(const std::filesystem::path& path) const noexcept {
         const auto it = modules_.find(Normalize(path));
         return it == modules_.end() ? nullptr : &it->second;
