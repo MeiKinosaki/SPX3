@@ -153,6 +153,13 @@ public:
     loader::PrxLoadResult LoadModule(const std::filesystem::path& path) {
         return modules_.Load(path);
     }
+    loader::PrxModuleManager::DirectoryLoadSummary LoadModuleDirectory(
+        const std::filesystem::path& directory, bool recursive = true) {
+        return modules_.LoadDirectory(directory, recursive);
+    }
+    bool HasModule(const std::filesystem::path& path) const noexcept {
+        return modules_.Find(path) != nullptr;
+    }
     bool UnloadModule(const std::filesystem::path& path) noexcept {
         return modules_.Unload(path);
     }
