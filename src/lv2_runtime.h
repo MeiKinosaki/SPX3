@@ -4,6 +4,7 @@
 #include "ps3_syscall_dispatcher.h"
 #include "prx_module_manager.h"
 #include "spu_runtime.h"
+#include "spu_elf_loader.h"
 #include <algorithm>
 #include <cstdint>
 #include <deque>
@@ -185,6 +186,10 @@ public:
     std::size_t LoadedModuleCount() const noexcept { return modules_.ModuleCount(); }
     std::size_t ExportedModuleSymbolCount() const noexcept { return modules_.ExportCount(); }
     // Shared Cell SPU execution domain for this LV2 process.
+    loader::SpuLoadResult LoadSpuExecutable(const std::vector<std::uint8_t>& image,
+                                               const std::string& name) {
+        return loader::LoadSpuElf(spu_, image, name);
+    }
     spu::Runtime& SpuRuntime() noexcept { return spu_; }
     const spu::Runtime& SpuRuntime() const noexcept { return spu_; }
     spu::Runtime::RunSummary RunSpu(std::uint64_t perUnitBudget = 2048,
