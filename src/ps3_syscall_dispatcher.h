@@ -9,6 +9,7 @@ namespace spx3::kernel {
 constexpr std::uint64_t kCellEnosys = 0x80010003ULL;
 constexpr std::uint64_t kCellEinval = 0x80010002ULL;
 constexpr std::uint64_t kCellEnomem = 0x80010004ULL;
+constexpr std::uint64_t kCellEbusy = 0x8001000AULL;
 
 // The dispatcher deliberately registers only services with implemented semantics.
 // Unknown LV2 syscall IDs return CELL_ENOSYS; they are never reported as successful.
