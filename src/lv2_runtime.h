@@ -78,6 +78,9 @@ public:
         std::uint64_t threadSwitches = 0;
         std::uint64_t runnableThreads = 0;
         std::uint64_t exitedThreads = 0;
+        std::uint64_t spuInstructions = 0;
+        std::uint32_t spuUnitsScheduled = 0;
+        std::uint32_t spuFaultedUnits = 0;
         bool processExited = false;
     };
 
@@ -149,6 +152,11 @@ public:
         summary.processExited = main == threads_.end() ||
             main->second->info.status == ThreadStatus::Exited ||
             main->second->info.status == ThreadStatus::Detached;
+        // Schedule Cell SPUs in the same process timeslice as PPU threads.
+        const auto spuSummary = spu_.Run(2048, 32768);
+        summary.spuInstructions = spuSummary.instructions;
+        summary.spuUnitsScheduled = spuSummary.unitsScheduled;
+        summary.spuFaultedUnits = spuSummary.faultedUnits;
         return summary;
     }
 
