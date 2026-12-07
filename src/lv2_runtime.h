@@ -3,6 +3,7 @@
 #include "ps3_address_space.h"
 #include "ps3_syscall_dispatcher.h"
 #include "prx_module_manager.h"
+#include "spu_runtime.h"
 #include <algorithm>
 #include <cstdint>
 #include <deque>
@@ -30,11 +31,12 @@ class Runtime {
 public:
     Runtime(memory::AddressSpace& memory, kernel::SyscallDispatcher& services,
             kernel::ProcessIdentity& process) noexcept
-        : memory_(memory), services_(services), process_(process), modules_(memory) {}
+        : memory_(memory), services_(services), process_(process), modules_(memory), spu_(memory) {}
 
     bool StartProcess(const ppu::State& initial, std::uint64_t stackBase,
                       std::uint64_t stackSize, const std::string& name = "main") {
         threads_.clear();
+        spu_.DestroyAll();
         mutexes_.clear();
         nextMutexId_ = 1;
         nextThreadId_ = 1;
@@ -64,6 +66,7 @@ public:
                 memory_.Free(thread.info.stackBase);
         }
         modules_.UnloadAll();
+        spu_.DestroyAll();
         mutexes_.clear();
         threads_.clear();
         mainThreadId_ = 0;
@@ -173,6 +176,13 @@ public:
     }
     std::size_t LoadedModuleCount() const noexcept { return modules_.ModuleCount(); }
     std::size_t ExportedModuleSymbolCount() const noexcept { return modules_.ExportCount(); }
+    // Shared Cell SPU execution domain for this LV2 process.
+    spu::Runtime& SpuRuntime() noexcept { return spu_; }
+    const spu::Runtime& SpuRuntime() const noexcept { return spu_; }
+    spu::Runtime::RunSummary RunSpu(std::uint64_t perUnitBudget = 2048,
+                                    std::uint64_t totalBudget = 32768) noexcept {
+        return spu_.Run(perUnitBudget, totalBudget);
+    }
     std::uint64_t MainThreadId() const noexcept { return mainThreadId_; }
     std::size_t ThreadCount() const noexcept { return threads_.size(); }
     const ThreadInfo* FindThread(std::uint64_t id) const noexcept {
@@ -538,6 +548,7 @@ private:
     kernel::SyscallDispatcher& services_;
     kernel::ProcessIdentity& process_;
     loader::PrxModuleManager modules_;
+    spu::Runtime spu_;
     std::map<std::uint64_t, std::unique_ptr<Thread>> threads_;
     std::uint64_t nextThreadId_ = 1;
     std::uint64_t mainThreadId_ = 0;
