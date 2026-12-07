@@ -3,6 +3,7 @@
 **Development milestone: v0.9b — 26% overall progress**
 
 ## v0.9b milestone — 26%
+- Added an initial LV2 PPU mutex lifecycle in `src/lv2_runtime.h`: create/destroy, blocking lock, try-lock, FIFO waiter handoff on unlock, and release of owned mutexes when a thread exits. The current implementation intentionally accepts only the default non-recursive protocol; priority inheritance/protocol variants, condition variables, lightweight mutexes, and full firmware ABI compatibility remain incomplete. This is kernel synchronization scaffolding, not evidence of commercial game boot.
 - Added SPU four-lane word equality and signed-greater-than comparison primitives, with tests (commits `825d5731` and `472c40ba`). These are semantic helpers only; binary instruction decoding, channels, and scheduler integration remain absent.
 - Expanded SPU vector arithmetic/logic helpers with four 32-bit-lane subtraction and bytewise OR/XOR, with smoke tests (commits `58571e34` and `15478fea`). These are direct semantic helpers, not instruction decoding or a complete SPU execution core.
 - Added initial SPU vector execution primitives for four 32-bit lanes (`ExecuteAddWord`) and bytewise bitwise AND (`ExecuteAnd`), with smoke tests (commits `f0d25e10` and `b0d24597`). These are direct semantic helpers, not a binary SPU instruction decoder or complete execution core.
