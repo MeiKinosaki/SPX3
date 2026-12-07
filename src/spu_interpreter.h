@@ -284,17 +284,30 @@ public:
             if (take) { branchTarget = target; branch = true; }
             break;
         }
-        case 0x00D: { // RDCH; blocked reads leave PC unchanged for retry.
+        case 0x00D: { // RDCH; MFC status and host channels share the channel interface.
             const unsigned channel = (instruction >> 7U) & 0x7FU;
-            auto& queue = channels_[channel];
-            if (queue.empty()) return StepResult::ChannelBlocked;
-            SetSplatWord(rt, queue.front());
-            queue.pop_front();
+            if (channel == kMfcTagStatus) {
+                ProcessDma(16U);
+                const std::uint32_t ready = dmaTagStatus_ & mfcTagMask_;
+                if (ready == 0U) return StepResult::ChannelBlocked;
+                SetSplatWord(rt, ready);
+                dmaTagStatus_ &= ~ready;
+            } else {
+                auto& queue = channels_[channel];
+                if (queue.empty()) return StepResult::ChannelBlocked;
+                SetSplatWord(rt, queue.front());
+                queue.pop_front();
+            }
             break;
         }
-        case 0x00F: { // RCHCNT
+        case 0x00F: { // RCHCNT reports available inbound words or completed MFC tag bits.
             const unsigned channel = (instruction >> 7U) & 0x7FU;
-            SetSplatWord(rt, channel == kMfcTagStatus ? dmaTagStatus_ : ChannelCount(channel));
+            if (channel == kMfcTagStatus) {
+                ProcessDma(16U);
+                SetSplatWord(rt, dmaTagStatus_ & mfcTagMask_);
+            } else {
+                SetSplatWord(rt, ChannelCount(channel));
+            }
             break;
         }
         case 0x10D: { // WRCH (host-visible outbound mailbox/channel queue)
