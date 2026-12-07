@@ -52,17 +52,25 @@ public:
         auto result = LoadPpuPrx(path, memory_, module, resolver);
         if (result.status != PrxLoadStatus::Loaded) return result;
 
+        std::vector<std::string> insertedExports;
         try {
             for (const auto& symbol : module.exports) {
-                if (symbol.name.empty() || !symbol.address) continue;
-                exports_[symbol.name] = symbol.address;
+                if (symbol.name.empty() || !symbol.address || exports_.find(symbol.name) != exports_.end())
+                    continue;
+                const auto inserted = exports_.emplace(symbol.name, symbol.address);
+                if (inserted.second) insertedExports.push_back(symbol.name);
             }
             modules_.emplace(key, module);
+            moduleExportNames_.emplace(key, std::move(insertedExports));
         } catch (...) {
-            for (const auto& symbol : module.exports) {
-                const auto it = exports_.find(symbol.name);
-                if (it != exports_.end() && it->second == symbol.address) exports_.erase(it);
+            const auto inserted = moduleExportNames_.find(key);
+            if (inserted != moduleExportNames_.end()) {
+                for (const auto& name : inserted->second) exports_.erase(name);
+                moduleExportNames_.erase(inserted);
+            } else {
+                for (const auto& name : insertedExports) exports_.erase(name);
             }
+            modules_.erase(key);
             memory_.Free(module.allocationBase);
             result.status = PrxLoadStatus::AddressSpaceExhausted;
             result.detail = "Host memory allocation failed while registering PRX module exports.";
@@ -76,13 +84,13 @@ public:
         const auto key = Normalize(path);
         const auto it = modules_.find(key);
         if (it == modules_.end()) return false;
-        for (const auto& symbol : it->second.exports) {
-            const auto exported = exports_.find(symbol.name);
-            if (exported != exports_.end() && exported->second == symbol.address)
-                exports_.erase(exported);
-        }
         auto module = it->second;
         if (!UnloadPpuPrx(memory_, module)) return false;
+        const auto names = moduleExportNames_.find(key);
+        if (names != moduleExportNames_.end()) {
+            for (const auto& name : names->second) exports_.erase(name);
+            moduleExportNames_.erase(names);
+        }
         modules_.erase(it);
         return true;
     }
@@ -114,6 +122,7 @@ private:
     std::map<std::string, PrxModule> modules_;
     std::map<std::string, std::uint64_t> firmwareExports_;
     std::map<std::string, std::uint64_t> exports_;
+    std::map<std::string, std::vector<std::string>> moduleExportNames_;
 };
 
 } // namespace spx3::loader
