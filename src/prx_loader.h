@@ -109,7 +109,8 @@ inline bool ApplyRelocation(memory::AddressSpace& memory, std::uint64_t place,
     case 10: { // R_PPC64_REL24
         std::uint32_t instruction = 0;
         if (!memory.Read32(place, instruction)) return false;
-        const auto displacement = static_cast<std::int64_t>(value - place);
+        const std::int64_t displacement =
+            static_cast<std::int64_t>(value) - static_cast<std::int64_t>(place);
         if ((displacement & 3) || displacement < -0x02000000LL ||
             displacement > 0x01FFFFFCLL) return false;
         instruction = (instruction & 0xFC000003U) |
@@ -236,14 +237,19 @@ inline PrxLoadResult LoadPpuPrx(const std::filesystem::path& path,
         result.detail = "No contiguous LV2 guest range is available for this PRX.";
         return result;
     }
-    if (pageMinimum > allocationBase ||
-        span > static_cast<std::uint64_t>(allocationBase) + span - allocationBase) {
+    if (pageMinimum > allocationBase) {
         addressSpace.Free(allocationBase);
         result.status = PrxLoadStatus::AddressSpaceExhausted;
-        result.detail = "PRX virtual base cannot be represented inside the LV2 allocation arena.";
+        result.detail = "PRX preferred virtual base cannot be represented in the LV2 allocation arena.";
         return result;
     }
     const std::uint64_t bias = static_cast<std::uint64_t>(allocationBase) - pageMinimum;
+    if (maximum > UINT64_MAX - bias) {
+        addressSpace.Free(allocationBase);
+        result.status = PrxLoadStatus::AddressSpaceExhausted;
+        result.detail = "PRX relocated segment addresses overflow the guest address space.";
+        return result;
+    }
     const std::uint64_t moduleEnd = static_cast<std::uint64_t>(allocationBase) + span;
     const auto rollback = [&addressSpace, allocationBase]() { addressSpace.Free(allocationBase); };
     const std::vector<std::uint8_t> zeros(64U * 1024U, 0);
