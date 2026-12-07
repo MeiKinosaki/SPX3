@@ -291,6 +291,15 @@ inline PrxLoadResult LoadPpuPrx(const std::filesystem::path& path,
             return result;
         }
     }
+    PrxModule module;
+    module.path = path;
+    module.allocationBase = allocationBase;
+    module.allocationSize = span;
+    module.loadBias = bias;
+    module.entry = image.entry + bias;
+    module.name = path.filename().u8string();
+    module.loaded = true;
+
     // Publish defined global/weak symbols from dynamic and regular symbol tables.
     for (const auto& symbolTable : sections) {
         if (symbolTable.type != 2 && symbolTable.type != 11) continue;
@@ -367,6 +376,7 @@ inline PrxLoadResult LoadPpuPrx(const std::filesystem::path& path,
             const auto addend = static_cast<std::int64_t>(Be64(r + 16));
             const auto symbolIndex = static_cast<std::uint32_t>(info >> 32);
             const auto type = static_cast<std::uint32_t>(info);
+            if (type == 0) continue; // R_PPC64_NONE has no target write.
             if (targetOffset > UINT64_MAX - bias) {
                 rollback();
                 result.status = PrxLoadStatus::InvalidRelocation;
@@ -422,14 +432,6 @@ inline PrxLoadResult LoadPpuPrx(const std::filesystem::path& path,
             }
         }
     }
-    PrxModule module;
-    module.path = path;
-    module.allocationBase = allocationBase;
-    module.allocationSize = span;
-    module.loadBias = bias;
-    module.entry = image.entry + bias;
-    module.name = path.filename().u8string();
-    module.loaded = true;
     output = module;
     result.module = std::move(module);
     result.status = PrxLoadStatus::Loaded;
