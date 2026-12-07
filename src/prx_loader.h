@@ -339,8 +339,17 @@ inline PrxLoadResult LoadPpuPrx(const std::filesystem::path& path,
                 continue;
             std::string name;
             if (!prx_detail::ReadString(bytes, strings, symbol.name, name) || name.empty()) continue;
-            const std::uint64_t address = symbol.section == 0xFFF1U
-                ? symbol.value : symbol.value + bias;
+            std::uint64_t address = symbol.value;
+            if (symbol.section != 0xFFF1U) {
+                if (symbol.value > UINT64_MAX - bias) {
+                    rollback();
+                    result.status = PrxLoadStatus::InvalidRelocation;
+                    result.detail = "PRX exported symbol address overflows after relocation.";
+                    return result;
+                }
+                address += bias;
+                if (address < allocationBase || address >= moduleEnd) continue;
+            }
             module.exports.push_back({std::move(name), address, binding});
         }
     }
