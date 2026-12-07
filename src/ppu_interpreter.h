@@ -710,9 +710,30 @@ public:
             if (xo == 922U) { state_.gpr[ra]=static_cast<std::uint64_t>(static_cast<std::int64_t>(static_cast<std::int16_t>(state_.gpr[rt]))); return StepResult::Executed; } // extsh
             if (xo == 954U) { state_.gpr[ra]=static_cast<std::uint64_t>(static_cast<std::int64_t>(static_cast<std::int8_t>(state_.gpr[rt]))); return StepResult::Executed; } // extsb
             if (xo == 986U) { state_.gpr[ra]=static_cast<std::uint64_t>(static_cast<std::int64_t>(static_cast<std::int32_t>(state_.gpr[rt]))); return StepResult::Executed; } // extsw
-            if (xo == 27U) { const unsigned sh=static_cast<unsigned>(state_.gpr[rb]&63U); state_.gpr[ra]=state_.gpr[rt]<<sh; return StepResult::Executed; } // sld
-            if (xo == 539U) { const unsigned sh=static_cast<unsigned>(state_.gpr[rb]&63U); state_.gpr[ra]=state_.gpr[rt]>>sh; return StepResult::Executed; } // srd
-            if (xo == 792U) { const unsigned sh=static_cast<unsigned>(state_.gpr[rb]&31U); const std::int32_t v=static_cast<std::int32_t>(state_.gpr[rt]); state_.gpr[ra]=static_cast<std::uint32_t>(v >> sh); return StepResult::Executed; } // sraw
+            if (xo == 27U) { // sld: any high shift bit makes the result zero
+                const std::uint64_t amount = state_.gpr[rb];
+                state_.gpr[ra] = (amount & ~std::uint64_t(63U)) ? 0U : state_.gpr[rt] << amount;
+                return StepResult::Executed;
+            }
+            if (xo == 539U) { // srd
+                const std::uint64_t amount = state_.gpr[rb];
+                state_.gpr[ra] = (amount & ~std::uint64_t(63U)) ? 0U : state_.gpr[rt] >> amount;
+                return StepResult::Executed;
+            }
+            if (xo == 792U) { // sraw: shift counts >= 32 produce sign fill
+                const std::uint64_t amount = state_.gpr[rb];
+                const std::int32_t value = static_cast<std::int32_t>(state_.gpr[rt]);
+                const std::uint32_t result = amount >= 32U
+                    ? (value < 0 ? 0xFFFFFFFFU : 0U)
+                    : static_cast<std::uint32_t>(value >> amount);
+                state_.gpr[ra] = result;
+                constexpr std::uint32_t kXerCarry = 1U << 29;
+                const bool discarded = value < 0 && amount != 0U &&
+                    (amount >= 32U || (static_cast<std::uint32_t>(value) & ((1U << amount) - 1U)) != 0U);
+                if (discarded) state_.xer |= kXerCarry; else state_.xer &= ~kXerCarry;
+                if (op & 1U) SetCrField(0, result, 0, true);
+                return StepResult::Executed;
+            }
             if (xo == 794U) { const unsigned sh=static_cast<unsigned>(state_.gpr[rb]&63U); state_.gpr[ra]=static_cast<std::uint64_t>(static_cast<std::int64_t>(state_.gpr[rt]) >> sh); return StepResult::Executed; } // srad
             if (xo == 233U) { state_.gpr[rt]=state_.gpr[ra]*state_.gpr[rb]; return StepResult::Executed; } // mulld
             if (xo == 235U) { const auto v=static_cast<std::uint32_t>(state_.gpr[ra])*static_cast<std::uint32_t>(state_.gpr[rb]); state_.gpr[rt]=static_cast<std::uint64_t>(static_cast<std::int64_t>(static_cast<std::int32_t>(v))); return StepResult::Executed; } // mullw
@@ -740,13 +761,28 @@ public:
             if (xo == 266U) { state_.gpr[rt] = state_.gpr[ra] + state_.gpr[rb]; return StepResult::Executed; } // add
             if (xo == 0U) { SetCrField((op >> 23) & 7U, state_.gpr[ra], state_.gpr[rb], true); return StepResult::Executed; } // cmp
             if (xo == 32U) { SetCrField((op >> 23) & 7U, state_.gpr[ra], state_.gpr[rb], false); return StepResult::Executed; } // cmpl
-            if (xo == 28U) { state_.gpr[ra] = state_.gpr[rt] & state_.gpr[rb]; return StepResult::Executed; } // and
-            if (xo == 60U) { state_.gpr[ra] = state_.gpr[rt] & ~state_.gpr[rb]; return StepResult::Executed; } // andc
-            if (xo == 124U) { state_.gpr[ra] = ~(state_.gpr[rt] | state_.gpr[rb]); return StepResult::Executed; } // nor
-            if (xo == 316U) { state_.gpr[ra] = state_.gpr[rt] ^ state_.gpr[rb]; return StepResult::Executed; } // xor
-            if (xo == 536U) { state_.gpr[ra] = state_.gpr[rt] >> (state_.gpr[rb] & 63U); return StepResult::Executed; } // srw/srd subset
-            if (xo == 24U) { state_.gpr[ra] = static_cast<std::uint32_t>(state_.gpr[rt]) << (state_.gpr[rb] & 31U); return StepResult::Executed; } // slw
-            if (xo == 444U) { state_.gpr[ra] = state_.gpr[rt] | state_.gpr[rb]; return StepResult::Executed; } // or
+            if (xo == 28U) { state_.gpr[ra] = state_.gpr[rt] & state_.gpr[rb]; if (op & 1U) SetCrField(0, state_.gpr[ra], 0, true); return StepResult::Executed; } // and
+            if (xo == 60U) { state_.gpr[ra] = state_.gpr[rt] & ~state_.gpr[rb]; if (op & 1U) SetCrField(0, state_.gpr[ra], 0, true); return StepResult::Executed; } // andc
+            if (xo == 124U) { state_.gpr[ra] = ~(state_.gpr[rt] | state_.gpr[rb]); if (op & 1U) SetCrField(0, state_.gpr[ra], 0, true); return StepResult::Executed; } // nor
+            if (xo == 316U) { state_.gpr[ra] = state_.gpr[rt] ^ state_.gpr[rb]; if (op & 1U) SetCrField(0, state_.gpr[ra], 0, true); return StepResult::Executed; } // xor
+            if (xo == 536U) { // srw: a shift count with bit 5 set yields zero
+                const std::uint64_t amount = state_.gpr[rb];
+                state_.gpr[ra] = (amount & ~std::uint64_t(31U)) ? 0U :
+                    static_cast<std::uint32_t>(state_.gpr[rt]) >> amount;
+                if (op & 1U) SetCrField(0, state_.gpr[ra], 0, true);
+                return StepResult::Executed;
+            }
+            if (xo == 24U) { // slw
+                const std::uint64_t amount = state_.gpr[rb];
+                state_.gpr[ra] = (amount & ~std::uint64_t(31U)) ? 0U :
+                    static_cast<std::uint32_t>(state_.gpr[rt]) << amount;
+                if (op & 1U) SetCrField(0, state_.gpr[ra], 0, true);
+                return StepResult::Executed;
+            }
+            if (xo == 476U) { state_.gpr[ra] = ~(state_.gpr[rt] & state_.gpr[rb]); if (op & 1U) SetCrField(0, state_.gpr[ra], 0, true); return StepResult::Executed; } // nand
+            if (xo == 284U) { state_.gpr[ra] = ~(state_.gpr[rt] ^ state_.gpr[rb]); if (op & 1U) SetCrField(0, state_.gpr[ra], 0, true); return StepResult::Executed; } // eqv
+            if (xo == 412U) { state_.gpr[ra] = state_.gpr[rt] | ~state_.gpr[rb]; if (op & 1U) SetCrField(0, state_.gpr[ra], 0, true); return StepResult::Executed; } // orc
+            if (xo == 444U) { state_.gpr[ra] = state_.gpr[rt] | state_.gpr[rb]; if (op & 1U) SetCrField(0, state_.gpr[ra], 0, true); return StepResult::Executed; } // or
             return StepResult::InvalidInstruction;
         }
         default: return StepResult::InvalidInstruction;
