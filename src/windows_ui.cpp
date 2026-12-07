@@ -66,7 +66,7 @@ enum Command : UINT {
     CMD_OVERCLOCK_100, CMD_OVERCLOCK_110, CMD_OVERCLOCK_125, CMD_OVERCLOCK_150,
     CMD_UNDERCLOCK_90, CMD_UNDERCLOCK_75,
     CMD_CYCLE_SKIP_0, CMD_CYCLE_SKIP_1, CMD_CYCLE_SKIP_2, CMD_CYCLE_SKIP_3,
-    CMD_RENDER_D3D11 = 2170, CMD_RENDER_D3D12, CMD_RENDER_VULKAN12, CMD_RENDER_OPENGL46
+    CMD_RENDER_D3D11 = 2170, CMD_RENDER_D3D12, CMD_RENDER_VULKAN12, CMD_RENDER_OPENGL46, CMD_SELECT_MODULE_DIR = 2180
 };
 
 HWND g_main = nullptr, g_list = nullptr, g_status = nullptr, g_search = nullptr;
@@ -640,6 +640,7 @@ HMENU MakeMenuBar() {
     AddMenuItem(config, CMD_AUDIO_SETTINGS, L"Áudio...");
     AddMenuItem(config, CMD_IO_SETTINGS, L"I/O e armazenamento...");
     AddMenuItem(config, CMD_SYSTEM_SETTINGS, L"Sistema...");
+    AddMenuItem(config, CMD_SELECT_MODULE_DIR, L"Pasta de modulos do firmware...");
     AddMenuItem(config, CMD_INPUT_SETTINGS, L"Controles...");
     AddMenuItem(config, CMD_GUI_SETTINGS, L"Interface...");
     AddMenuItem(config, CMD_SHORTCUTS, L"Atalhos...");
@@ -705,6 +706,30 @@ HMENU MakeMenuBar() {
     AppendMenuW(bar, MF_POPUP, reinterpret_cast<UINT_PTR>(help), L"Ajuda");
     return bar;
 }
+void LoadConfiguredFirmwareModules() {
+    if (!g_lv2_runtime) return;
+    wchar_t directory[MAX_PATH]{};
+    GetPrivateProfileStringW(L"Firmware", L"ModuleDirectory", L"", directory, MAX_PATH, kSettingsFile);
+    if (!directory[0]) return;
+    const auto summary = g_lv2_runtime->LoadModuleDirectory(std::filesystem::path(directory), true);
+    wchar_t status[256]{};
+    swprintf_s(status, L"Modulos: %llu encontrados, %llu carregados, %llu imports pendentes, %llu rejeitados.",
+        static_cast<unsigned long long>(summary.discovered), static_cast<unsigned long long>(summary.loaded),
+        static_cast<unsigned long long>(summary.unresolved), static_cast<unsigned long long>(summary.rejected));
+    SetStatus(status);
+}
+void SelectFirmwareModuleDirectory() {
+    BROWSEINFOW browse{}; browse.hwndOwner = g_main;
+    browse.lpszTitle = L"Selecione a pasta de modulos PS3 extraidos (PRX, SPRX ou ELF)";
+    browse.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE;
+    PIDLIST_ABSOLUTE pidl = SHBrowseForFolderW(&browse); if (!pidl) return;
+    wchar_t selected[MAX_PATH]{};
+    const bool ok = SHGetPathFromIDListW(pidl, selected) != FALSE; CoTaskMemFree(pidl);
+    if (!ok) return;
+    WritePrivateProfileStringW(L"Firmware", L"ModuleDirectory", selected, kSettingsFile);
+    if (g_lv2_runtime) LoadConfiguredFirmwareModules();
+    else SetStatus(L"Pasta de modulos salva; sera carregada ao abrir o proximo executavel.");
+}
 void PrepareGameFolderForBoot() {
     BROWSEINFOW browse{};
     browse.hwndOwner = g_main;
@@ -736,7 +761,7 @@ void PrepareGameFolderForBoot() {
         if (!g_lv2_runtime->StartProcess(loadedState, mainStackBase, 1024ULL * 1024ULL)) {
             g_lv2_runtime.reset();
             g_ppu_image_loaded = false;
-        }
+        } else { LoadConfiguredFirmwareModules(); }
     }
     std::wstring message = L"Resultado: ";
     message += result.status == spx3::loader::GameLoadStatus::ReadyForPpu ? L"ELF carregado na memória" :
@@ -892,6 +917,7 @@ void HandleCommand(UINT id) {
     case CMD_ADD_GAME_FOLDER: AddGameFolder(); break;
     case CMD_INSTALL_PKG: NotReady(L"Instalador PKG"); break;
     case CMD_INSTALL_FIRMWARE: NotReady(L"Instalador de firmware"); break;
+    case CMD_SELECT_MODULE_DIR: SelectFirmwareModuleDirectory(); break;
     case CMD_EXIT: DestroyWindow(g_main); break;
     case CMD_START: StartPpuExecution(); break;
     case CMD_PAUSE:
@@ -911,7 +937,7 @@ void HandleCommand(UINT id) {
             g_lv2_runtime = std::make_unique<spx3::lv2::Runtime>(
                 g_guest_memory, g_syscalls, g_process_identity);
             const std::uint64_t mainStackBase = g_ppu_initial_state.gpr[1] + 4160ULL;
-            g_lv2_runtime->StartProcess(g_ppu_initial_state, mainStackBase, 1024ULL * 1024ULL);
+            if (g_lv2_runtime->StartProcess(g_ppu_initial_state, mainStackBase, 1024ULL * 1024ULL)) LoadConfiguredFirmwareModules();
             SetStatus(L"Processo LV2 reiniciado no entry point carregado.");
         } else SetStatus(L"Nenhum executável carregado.");
         break;
