@@ -53,6 +53,15 @@ public:
   for(std::size_t i=0;i<length;++i){const auto a=address+i;pages_.find(a/kPageSize)->second[static_cast<std::size_t>(a%kPageSize)]=in[i];}
   return true;
  }
+ bool Read64(std::uint64_t a,std::uint64_t&v)const noexcept{
+  std::array<std::uint8_t,8>b{};if((a&3U)||!Read(a,b.data(),8))return false;
+  v=0;for(const auto byte:b)v=(v<<8)|byte;return true;
+ }
+ bool Write64(std::uint64_t a,std::uint64_t v)noexcept{
+  if(a&3U)return false;std::array<std::uint8_t,8>b{};
+  for(unsigned i=0;i<8;++i)b[i]=static_cast<std::uint8_t>(v>>(56U-i*8U));
+  return Write(a,b.data(),b.size());
+ }
  bool Read32(std::uint64_t a,std::uint32_t&v)const noexcept{
   std::array<std::uint8_t,4>b{};if((a&3U)||!Read(a,b.data(),4))return false;
   v=(std::uint32_t(b[0])<<24)|(std::uint32_t(b[1])<<16)|(std::uint32_t(b[2])<<8)|b[3];return true;
