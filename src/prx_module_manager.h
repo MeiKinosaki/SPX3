@@ -21,7 +21,8 @@ public:
     explicit PrxModuleManager(memory::AddressSpace& memory) noexcept : memory_(memory) {}
 
     bool RegisterFirmwareExport(std::string name, std::uint64_t guestAddress) {
-        if (name.empty() || !guestAddress) return false;
+        if (name.empty() || !guestAddress ||
+            !memory_.IsMapped(guestAddress, 4, memory::Access::Read)) return false;
         firmwareExports_[std::move(name)] = guestAddress;
         return true;
     }
@@ -103,7 +104,10 @@ public:
     std::size_t ExportCount() const noexcept { return exports_.size(); }
     bool Resolve(const std::string& name, std::uint64_t& address) const noexcept {
         const auto firmware = firmwareExports_.find(name);
-        if (firmware != firmwareExports_.end()) { address = firmware->second; return true; }
+        if (firmware != firmwareExports_.end()) {
+            address = firmware->second;
+            return memory_.IsMapped(address, 4, memory::Access::Read);
+        }
         const auto symbol = exports_.find(name);
         if (symbol == exports_.end()) return false;
         address = symbol->second;
