@@ -250,7 +250,7 @@ public:
         }
         double value = 0.0;
         if (!single) {
-            switch (xo10) {
+            switch (xo5) {
             case 12U: value = roundSingle(b); break;       // frsp
             case 40U: value = -b; break;                   // fneg
             case 72U: value = b; break;                    // fmr
