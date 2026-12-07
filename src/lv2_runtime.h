@@ -35,6 +35,8 @@ public:
     bool StartProcess(const ppu::State& initial, std::uint64_t stackBase,
                       std::uint64_t stackSize, const std::string& name = "main") {
         threads_.clear();
+        mutexes_.clear();
+        nextMutexId_ = 1;
         nextThreadId_ = 1;
         tick_ = 0;
         auto thread = std::make_unique<Thread>();
@@ -62,6 +64,7 @@ public:
                 memory_.Free(thread.info.stackBase);
         }
         modules_.UnloadAll();
+        mutexes_.clear();
         threads_.clear();
         mainThreadId_ = 0;
         currentThreadId_ = 0;
@@ -108,6 +111,7 @@ public:
             if (thread.exitRequested) {
                 thread.info.status = thread.detached ? ThreadStatus::Detached : ThreadStatus::Exited;
                 thread.info.returnValue = thread.exitValue;
+                ReleaseOwnedMutexes(id);
                 ReleaseJoiners(id);
             } else if (thread.blockRequested) {
                 thread.info.status = ThreadStatus::Sleeping;
@@ -121,6 +125,7 @@ public:
                        result.stopReason == ppu::StepResult::Exception) {
                 thread.info.status = ThreadStatus::Exited;
                 thread.info.returnValue = kernel::kCellEnosys;
+                ReleaseOwnedMutexes(id);
                 ReleaseJoiners(id);
             } else {
                 thread.info.status = ThreadStatus::Ready;
@@ -205,9 +210,146 @@ private:
         case 48: return ThreadGetPriority(state);
         case 49: return ThreadGetStackInformation(state);
         case 52: return ThreadCreate(state);
+        case 90: return MutexCreate(state);
+        case 91: return MutexDestroy(state);
+        case 92: return MutexLock(state, callerId, false);
+        case 93: return MutexLock(state, callerId, true);
+        case 94: return MutexUnlock(state, callerId);
         default: return services_.Dispatch(state);
         }
     }
+    struct MutexInfo {
+        std::uint64_t id = 0;
+        std::uint64_t owner = 0;
+        std::deque<std::uint64_t> waiters;
+    };
+
+    bool MutexCreate(ppu::State& state) noexcept {
+        const auto output = state.gpr[3];
+        const auto attributes = state.gpr[4];
+        if (!memory_.IsMapped(output, 8, memory::Access::Write) ||
+            !memory_.IsMapped(attributes, 16, memory::Access::Read)) {
+            state.gpr[3] = kernel::kCellEinval;
+            return true;
+        }
+        std::uint32_t protocol = 0, recursive = 0;
+        if (!memory_.Read32(attributes, protocol) ||
+            !memory_.Read32(attributes + 4, recursive) ||
+            protocol != 0U || recursive != 0U) {
+            state.gpr[3] = kernel::kCellEinval;
+            return true;
+        }
+        const std::uint64_t id = nextMutexId_++;
+        try {
+            MutexInfo mutex;
+            mutex.id = id;
+            mutexes_.emplace(id, std::move(mutex));
+        } catch (...) {
+            state.gpr[3] = kernel::kCellEnomem;
+            return true;
+        }
+        if (!memory_.Write64(output, id)) {
+            mutexes_.erase(id);
+            state.gpr[3] = kernel::kCellEinval;
+            return true;
+        }
+        state.gpr[3] = 0;
+        return true;
+    }
+
+    bool MutexDestroy(ppu::State& state) noexcept {
+        const auto it = mutexes_.find(state.gpr[3]);
+        if (it == mutexes_.end() || it->second.owner || !it->second.waiters.empty()) {
+            state.gpr[3] = kernel::kCellEinval;
+            return true;
+        }
+        mutexes_.erase(it);
+        state.gpr[3] = 0;
+        return true;
+    }
+
+    bool MutexLock(ppu::State& state, std::uint64_t callerId, bool tryOnly) noexcept {
+        const auto it = mutexes_.find(state.gpr[3]);
+        if (it == mutexes_.end()) {
+            state.gpr[3] = kernel::kCellEinval;
+            return true;
+        }
+        auto& mutex = it->second;
+        if (!mutex.owner) {
+            mutex.owner = callerId;
+            state.gpr[3] = 0;
+            return true;
+        }
+        if (mutex.owner == callerId) {
+            state.gpr[3] = kernel::kCellEinval;
+            return true;
+        }
+        if (tryOnly) {
+            state.gpr[3] = kernel::kCellEbusy;
+            return true;
+        }
+        auto thread = threads_.find(callerId);
+        if (thread == threads_.end()) {
+            state.gpr[3] = kernel::kCellEinval;
+            return true;
+        }
+        if (std::find(mutex.waiters.begin(), mutex.waiters.end(), callerId) == mutex.waiters.end())
+            mutex.waiters.push_back(callerId);
+        thread->second->blockRequested = true;
+        state.halted = true;
+        return true;
+    }
+
+    bool MutexUnlock(ppu::State& state, std::uint64_t callerId) noexcept {
+        const auto it = mutexes_.find(state.gpr[3]);
+        if (it == mutexes_.end() || it->second.owner != callerId) {
+            state.gpr[3] = kernel::kCellEinval;
+            return true;
+        }
+        auto& mutex = it->second;
+        mutex.owner = 0;
+        while (!mutex.waiters.empty()) {
+            const auto next = mutex.waiters.front();
+            mutex.waiters.pop_front();
+            const auto thread = threads_.find(next);
+            if (thread == threads_.end() ||
+                thread->second->info.status == ThreadStatus::Exited ||
+                thread->second->info.status == ThreadStatus::Detached) continue;
+            mutex.owner = next;
+            thread->second->cpu->state().gpr[3] = 0;
+            thread->second->cpu->state().halted = false;
+            thread->second->info.status = ThreadStatus::Ready;
+            break;
+        }
+        state.gpr[3] = 0;
+        return true;
+    }
+
+    void ReleaseOwnedMutexes(std::uint64_t threadId) noexcept {
+        for (auto& item : mutexes_) {
+            auto& mutex = item.second;
+            if (mutex.owner != threadId) {
+                mutex.waiters.erase(std::remove(mutex.waiters.begin(),
+                    mutex.waiters.end(), threadId), mutex.waiters.end());
+                continue;
+            }
+            mutex.owner = 0;
+            while (!mutex.waiters.empty()) {
+                const auto next = mutex.waiters.front();
+                mutex.waiters.pop_front();
+                const auto waiter = threads_.find(next);
+                if (waiter == threads_.end() ||
+                    waiter->second->info.status == ThreadStatus::Exited ||
+                    waiter->second->info.status == ThreadStatus::Detached) continue;
+                mutex.owner = next;
+                waiter->second->cpu->state().gpr[3] = 0;
+                waiter->second->cpu->state().halted = false;
+                waiter->second->info.status = ThreadStatus::Ready;
+                break;
+            }
+        }
+    }
+
     bool ThreadCreate(ppu::State& state) noexcept {
         // LV2 _sys_ppu_thread_create (52): r4 -> { entry:u32, tls:u32 }.
         const std::uint64_t outputId = state.gpr[3], parameter = state.gpr[4];
@@ -265,6 +407,7 @@ private:
         if (it == threads_.end()) { state.gpr[3] = kernel::kCellEinval; return true; }
         it->second->exitRequested = true;
         it->second->exitValue = state.gpr[3];
+        ReleaseOwnedMutexes(callerId);
         state.halted = true;
         return true;
     }
@@ -394,6 +537,8 @@ private:
     std::uint64_t mainThreadId_ = 0;
     std::uint64_t currentThreadId_ = 0;
     std::uint64_t tick_ = 0;
+    std::uint64_t nextMutexId_ = 1;
+    std::map<std::uint64_t, MutexInfo> mutexes_;
 };
 
 } // namespace spx3::lv2
