@@ -2,6 +2,7 @@
 #include "ppu_interpreter.h"
 #include "ps3_address_space.h"
 #include "ps3_syscall_dispatcher.h"
+#include "prx_module_manager.h"
 #include <algorithm>
 #include <cstdint>
 #include <deque>
@@ -29,7 +30,7 @@ class Runtime {
 public:
     Runtime(memory::AddressSpace& memory, kernel::SyscallDispatcher& services,
             kernel::ProcessIdentity& process) noexcept
-        : memory_(memory), services_(services), process_(process) {}
+        : memory_(memory), services_(services), process_(process), modules_(memory) {}
 
     bool StartProcess(const ppu::State& initial, std::uint64_t stackBase,
                       std::uint64_t stackSize, const std::string& name = "main") {
@@ -148,6 +149,16 @@ public:
             it->second->info.status != ThreadStatus::Exited &&
             it->second->info.status != ThreadStatus::Detached;
     }
+    loader::PrxLoadResult LoadModule(const std::filesystem::path& path) {
+        return modules_.Load(path);
+    }
+    bool UnloadModule(const std::filesystem::path& path) noexcept {
+        return modules_.Unload(path);
+    }
+    bool ResolveModuleSymbol(const std::string& name, std::uint64_t& address) const noexcept {
+        return modules_.Resolve(name, address);
+    }
+    std::size_t LoadedModuleCount() const noexcept { return modules_.ModuleCount(); }
     std::uint64_t MainThreadId() const noexcept { return mainThreadId_; }
     std::size_t ThreadCount() const noexcept { return threads_.size(); }
     const ThreadInfo* FindThread(std::uint64_t id) const noexcept {
@@ -368,6 +379,7 @@ private:
     memory::AddressSpace& memory_;
     kernel::SyscallDispatcher& services_;
     kernel::ProcessIdentity& process_;
+    loader::PrxModuleManager modules_;
     std::map<std::uint64_t, std::unique_ptr<Thread>> threads_;
     std::uint64_t nextThreadId_ = 1;
     std::uint64_t mainThreadId_ = 0;
