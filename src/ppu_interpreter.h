@@ -728,6 +728,36 @@ public:
                 state_.gpr[ra] = (amount & ~std::uint64_t(63U)) ? 0U : state_.gpr[rt] >> amount;
                 return StepResult::Executed;
             }
+            if (xo == 824U) { // srawi
+                const unsigned amount = (op >> 11U) & 31U;
+                const std::int32_t value = static_cast<std::int32_t>(state_.gpr[rt]);
+                const std::uint32_t raw = static_cast<std::uint32_t>(value);
+                const std::uint32_t shifted = amount == 0U ? raw :
+                    (value < 0 ? ((raw >> amount) | (~std::uint32_t(0) << (32U - amount)))
+                               : (raw >> amount));
+                state_.gpr[ra] = shifted;
+                constexpr std::uint32_t kXerCarry = 1U << 29U;
+                const bool discarded = value < 0 && amount != 0U &&
+                    (raw & ((std::uint32_t(1) << amount) - 1U)) != 0U;
+                if (discarded) state_.xer |= kXerCarry; else state_.xer &= ~kXerCarry;
+                if (op & 1U) SetCrField(0, shifted, 0, true);
+                return StepResult::Executed;
+            }
+            if (xo == 413U || xo == 445U) { // sradi
+                const unsigned amount = ((op >> 11U) & 31U) | ((op & 2U) << 4U);
+                const std::int64_t value = static_cast<std::int64_t>(state_.gpr[rt]);
+                const std::uint64_t raw = state_.gpr[rt];
+                const std::uint64_t shifted = amount == 0U ? raw :
+                    (value < 0 ? ((raw >> amount) | (~std::uint64_t(0) << (64U - amount)))
+                               : (raw >> amount));
+                state_.gpr[ra] = shifted;
+                constexpr std::uint32_t kXerCarry = 1U << 29U;
+                const bool discarded = value < 0 && amount != 0U &&
+                    (raw & ((std::uint64_t(1) << amount) - 1U)) != 0U;
+                if (discarded) state_.xer |= kXerCarry; else state_.xer &= ~kXerCarry;
+                if (op & 1U) SetCrField(0, shifted, 0, true);
+                return StepResult::Executed;
+            }
             if (xo == 792U) { // sraw: shift counts >= 32 produce sign fill
                 const std::uint64_t amount = state_.gpr[rb];
                 const std::int32_t value = static_cast<std::int32_t>(state_.gpr[rt]);
