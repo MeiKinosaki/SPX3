@@ -96,6 +96,16 @@ public:
         return true;
     }
 
+    void UnloadAll() noexcept {
+        for (auto& item : modules_) {
+            auto module = item.second;
+            UnloadPpuPrx(memory_, module);
+        }
+        modules_.clear();
+        moduleExportNames_.clear();
+        exports_.clear();
+    }
+
     const PrxModule* Find(const std::filesystem::path& path) const noexcept {
         const auto it = modules_.find(Normalize(path));
         return it == modules_.end() ? nullptr : &it->second;
