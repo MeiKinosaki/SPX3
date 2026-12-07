@@ -61,6 +61,7 @@ public:
             if (thread.info.stackBase && thread.info.id != mainThreadId_)
                 memory_.Free(thread.info.stackBase);
         }
+        modules_.UnloadAll();
         threads_.clear();
         mainThreadId_ = 0;
         currentThreadId_ = 0;
@@ -159,6 +160,7 @@ public:
         return modules_.Resolve(name, address);
     }
     std::size_t LoadedModuleCount() const noexcept { return modules_.ModuleCount(); }
+    std::size_t ExportedModuleSymbolCount() const noexcept { return modules_.ExportCount(); }
     std::uint64_t MainThreadId() const noexcept { return mainThreadId_; }
     std::size_t ThreadCount() const noexcept { return threads_.size(); }
     const ThreadInfo* FindThread(std::uint64_t id) const noexcept {
