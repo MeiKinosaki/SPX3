@@ -107,6 +107,9 @@ public:
                 thread.info.status = thread.detached ? ThreadStatus::Detached : ThreadStatus::Exited;
                 thread.info.returnValue = thread.exitValue;
                 ReleaseJoiners(id);
+            } else if (thread.blockRequested) {
+                thread.info.status = ThreadStatus::Sleeping;
+                thread.blockRequested = false;
             } else if (thread.yieldRequested || result.stopReason == ppu::StepResult::Halted) {
                 thread.cpu->state().halted = false;
                 thread.info.status = ThreadStatus::Ready;
@@ -161,6 +164,7 @@ private:
         bool exitRequested = false;
         bool yieldRequested = false;
         bool detached = false;
+        bool blockRequested = false;
         std::uint64_t exitValue = 0;
         std::uint64_t joinTarget = 0;
     };
@@ -271,8 +275,9 @@ private:
         }
         if (target->second->info.status != ThreadStatus::Exited &&
             target->second->info.status != ThreadStatus::Detached) {
-            caller->second->info.status = ThreadStatus::Sleeping;
+            caller->second->blockRequested = true;
             caller->second->joinTarget = targetId;
+            state.halted = true;
             return true;
         }
         memory_.Write64(output, target->second->info.returnValue);
@@ -344,6 +349,7 @@ private:
                      target->second->info.status == ThreadStatus::Detached)) {
                     thread.cpu->state().gpr[3] = memory_.Write64(
                         thread.cpu->state().gpr[4], target->second->info.returnValue) ? 0 : kernel::kCellEinval;
+                    thread.cpu->state().halted = false;
                     thread.joinTarget = 0;
                     thread.info.status = ThreadStatus::Ready;
                 }
@@ -361,6 +367,7 @@ private:
                 thread.cpu->state().gpr[3] = memory_.Write64(
                     thread.cpu->state().gpr[4], target->second->info.returnValue) ? 0 : kernel::kCellEinval;
             }
+            thread.cpu->state().halted = false;
             thread.joinTarget = 0;
             thread.info.status = ThreadStatus::Ready;
         }
