@@ -48,6 +48,9 @@ public:
     static constexpr unsigned kMfcSize = 19, kMfcTagId = 20, kMfcCommand = 21;
     static constexpr unsigned kMfcTagMask = 22, kMfcTagUpdate = 23, kMfcTagStatus = 24;
     static constexpr std::uint32_t kMfcGet = 0x40, kMfcPut = 0x20;
+    static constexpr std::uint32_t kMfcTagUpdateImmediate = 0;
+    static constexpr std::uint32_t kMfcTagUpdateAny = 1;
+    static constexpr std::uint32_t kMfcTagUpdateAll = 2;
 
     struct DmaCommand {
         std::uint32_t localStoreAddress = 0;
@@ -69,6 +72,7 @@ public:
             return false;
         try { dmaQueue_.push_back(command); } catch (...) { return false; }
         dmaTagStatus_ &= ~(1U << command.tag);
+        completedDmaTags_ &= ~(1U << command.tag);
         return true;
     }
 
@@ -106,8 +110,9 @@ public:
         case kMfcCommand: return EnqueueDma(value);
         case kMfcTagMask: mfcTagMask_ = value; return true;
         case kMfcTagUpdate:
-            if (value != 0U) {
-                ProcessDma(16U);
+            if (value > kMfcTagUpdateAll) return false;
+            mfcTagUpdateMode_ = value;
+            if (value == kMfcTagUpdateImmediate) {
                 dmaTagStatus_ = completedDmaTags_ & mfcTagMask_;
             }
             return true;
@@ -288,10 +293,16 @@ public:
             const unsigned channel = (instruction >> 7U) & 0x7FU;
             if (channel == kMfcTagStatus) {
                 ProcessDma(16U);
-                const std::uint32_t ready = dmaTagStatus_ & mfcTagMask_;
-                if (ready == 0U) return StepResult::ChannelBlocked;
+                const std::uint32_t ready = completedDmaTags_ & mfcTagMask_;
+                const bool selected = mfcTagMask_ != 0U;
+                const bool complete = mfcTagUpdateMode_ == kMfcTagUpdateAll
+                    ? (selected && ready == mfcTagMask_)
+                    : (ready != 0U);
+                if (!complete) return StepResult::ChannelBlocked;
+                dmaTagStatus_ = ready;
                 SetSplatWord(rt, ready);
-                dmaTagStatus_ &= ~ready;
+                completedDmaTags_ &= ~ready;
+                dmaTagStatus_ = 0;
             } else {
                 auto& queue = channels_[channel];
                 if (queue.empty()) return StepResult::ChannelBlocked;
@@ -304,7 +315,12 @@ public:
             const unsigned channel = (instruction >> 7U) & 0x7FU;
             if (channel == kMfcTagStatus) {
                 ProcessDma(16U);
-                SetSplatWord(rt, dmaTagStatus_ & mfcTagMask_);
+                const std::uint32_t ready = completedDmaTags_ & mfcTagMask_;
+                const bool selected = mfcTagMask_ != 0U;
+                const bool complete = mfcTagUpdateMode_ == kMfcTagUpdateAll
+                    ? (selected && ready == mfcTagMask_)
+                    : (ready != 0U);
+                SetSplatWord(rt, complete ? 1U : 0U);
             } else {
                 SetSplatWord(rt, ChannelCount(channel));
             }
@@ -416,6 +432,7 @@ private:
     std::deque<DmaCommand> dmaQueue_{};
     std::uint32_t mfcLsa_ = 0, mfcEah_ = 0, mfcEal_ = 0, mfcSize_ = 0;
     std::uint32_t mfcTagId_ = 0, mfcTagMask_ = 0, dmaTagStatus_ = 0, completedDmaTags_ = 0;
+    std::uint32_t mfcTagUpdateMode_ = kMfcTagUpdateImmediate;
     std::uint32_t dmaFaultCount_ = 0;
     bool stopped_ = false;
     bool halted_ = false;
