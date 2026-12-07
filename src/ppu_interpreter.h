@@ -2,12 +2,17 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cmath>
+#include <cstring>
 #include <vector>
 #include "ps3_address_space.h"
 
 namespace spx3::ppu {
 struct State {
     std::array<std::uint64_t, 32> gpr{};
+    // Cell PPU floating-point register file (FPR0-FPR31, IEEE-754 binary64).
+    std::array<double, 32> fpr{};
+    std::uint32_t fpscr = 0;
     std::uint64_t pc = 0;
     std::uint64_t lr = 0;
     std::uint64_t ctr = 0;
@@ -188,6 +193,98 @@ public:
         else nibble = 0x4U;
         state_.cr = (state_.cr & ~(0xFU << shift)) | (nibble << shift);
     }
+    static std::uint32_t FloatBits(float value) noexcept {
+        std::uint32_t bits = 0; std::memcpy(&bits, &value, sizeof(bits)); return bits;
+    }
+    static float BitsFloat(std::uint32_t bits) noexcept {
+        float value = 0.0F; std::memcpy(&value, &bits, sizeof(value)); return value;
+    }
+    static std::uint64_t DoubleBits(double value) noexcept {
+        std::uint64_t bits = 0; std::memcpy(&bits, &value, sizeof(bits)); return bits;
+    }
+    static double BitsDouble(std::uint64_t bits) noexcept {
+        double value = 0.0; std::memcpy(&value, &bits, sizeof(value)); return value;
+    }
+    void SetFloatingCr(unsigned field, double lhs, double rhs) noexcept {
+        const unsigned shift = 28U - ((field & 7U) * 4U);
+        const std::uint32_t condition = (std::isnan(lhs) || std::isnan(rhs)) ? 1U :
+            (lhs < rhs ? 8U : (lhs > rhs ? 4U : 2U));
+        state_.cr = (state_.cr & ~(0xFU << shift)) | (condition << shift);
+        state_.fpscr = (state_.fpscr & ~(0xFU << 12U)) | (condition << 12U);
+    }
+    StepResult FloatingMemory(unsigned primary, unsigned frt, unsigned ra,
+                              std::int64_t displacement) noexcept {
+        const std::uint64_t address = (ra ? state_.gpr[ra] : 0) +
+                                      static_cast<std::uint64_t>(displacement);
+        if (primary == 48U || primary == 49U) {
+            std::uint32_t bits = 0;
+            if (!Read32(address, bits)) { state_.dar = address; return RaiseException(0x300, 0x40000000U); }
+            state_.fpr[frt] = static_cast<double>(BitsFloat(bits));
+        } else if (primary == 50U || primary == 51U) {
+            std::uint64_t bits = 0;
+            if (!Read64(address, bits)) { state_.dar = address; return RaiseException(0x300, 0x40000000U); }
+            state_.fpr[frt] = BitsDouble(bits);
+        } else if (primary == 52U || primary == 53U) {
+            if (!Write32(address, FloatBits(static_cast<float>(state_.fpr[frt])))) {
+                state_.dar = address; return RaiseException(0x300, 0x42000000U);
+            }
+        } else if (!Write64(address, DoubleBits(state_.fpr[frt]))) {
+            state_.dar = address; return RaiseException(0x300, 0x42000000U);
+        }
+        if ((primary & 1U) != 0U) {
+            if (ra == 0U) return StepResult::InvalidInstruction;
+            state_.gpr[ra] = address;
+        }
+        return StepResult::Executed;
+    }
+    StepResult ExecuteFloating(std::uint32_t op, unsigned primary) noexcept {
+        const unsigned frt = (op >> 21U) & 31U, fra = (op >> 16U) & 31U;
+        const unsigned frb = (op >> 11U) & 31U, frc = (op >> 6U) & 31U;
+        const unsigned xo = (op >> 1U) & 1023U;
+        const bool single = primary == 59U;
+        const auto roundSingle = [](double v) noexcept { return static_cast<double>(static_cast<float>(v)); };
+        const double a = state_.fpr[fra], b = state_.fpr[frb], c = state_.fpr[frc];
+        if (primary == 63U && (xo == 0U || xo == 32U)) {
+            SetFloatingCr((op >> 23U) & 7U, a, b); return StepResult::Executed;
+        }
+        double value = 0.0;
+        if (!single) {
+            switch (xo) {
+            case 12U: value = roundSingle(b); break;       // frsp
+            case 40U: value = -b; break;                   // fneg
+            case 72U: value = b; break;                    // fmr
+            case 136U: value = -std::fabs(b); break;       // fnabs
+            case 264U: value = std::fabs(b); break;        // fabs
+            case 18U: value = a / b; break;                // fdiv
+            case 20U: value = a - b; break;                // fsub
+            case 21U: value = a + b; break;                // fadd
+            case 22U: value = std::sqrt(b); break;         // fsqrt
+            case 23U: value = a >= 0.0 ? c : b; break;     // fsel
+            case 25U: value = a * c; break;                // fmul
+            case 28U: value = (a * c) - b; break;          // fmsub
+            case 29U: value = (a * c) + b; break;          // fmadd
+            case 30U: value = -((a * c) - b); break;       // fnmsub
+            case 31U: value = -((a * c) + b); break;       // fnmadd
+            default: return StepResult::InvalidInstruction;
+            }
+        } else {
+            switch (xo & 31U) {
+            case 18U: value = a / b; break;                // fdivs
+            case 20U: value = a - b; break;                // fsubs
+            case 21U: value = a + b; break;                // fadds
+            case 22U: value = std::sqrt(b); break;         // fsqrts
+            case 25U: value = a * c; break;                // fmuls
+            case 28U: value = (a * c) - b; break;          // fmsubs
+            case 29U: value = (a * c) + b; break;          // fmadds
+            case 30U: value = -((a * c) - b); break;       // fnmsubs
+            case 31U: value = -((a * c) + b); break;       // fnmadds
+            default: return StepResult::InvalidInstruction;
+            }
+            value = roundSingle(value);
+        }
+        state_.fpr[frt] = value;
+        return StepResult::Executed;
+    }
     StepResult RaiseException(std::uint64_t vector, std::uint32_t syndrome = 0) noexcept {
         state_.srr0 = state_.pc;
         state_.srr1 = state_.msr;
@@ -208,6 +305,10 @@ public:
         const std::uint16_t uimm = static_cast<std::uint16_t>(op);
         const std::int64_t simm = static_cast<std::int16_t>(uimm);
         switch (primary) {
+        case 48: case 49: case 50: case 51: case 52: case 53: case 54: case 55:
+            return FloatingMemory(primary, rt, ra, simm);
+        case 59: case 63:
+            return ExecuteFloating(op, primary);
         case 17: { // sc: enter the PS3 system-call boundary
             if (syscallHandler_ && syscallHandler_(state_, syscallContext_))
                 return StepResult::Executed;
