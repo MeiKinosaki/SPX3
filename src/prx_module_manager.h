@@ -46,31 +46,21 @@ public:
                 return true;
             }
             const auto symbol = exports_.find(name);
-            if (symbol == exports_.end()) return false;
-            address = symbol->second;
+            if (symbol == exports_.end() || symbol->second.empty()) return false;
+            address = symbol->second.back().address;
             return true;
         };
         auto result = LoadPpuPrx(path, memory_, module, resolver);
         if (result.status != PrxLoadStatus::Loaded) return result;
 
-        std::vector<std::string> insertedExports;
         try {
             for (const auto& symbol : module.exports) {
-                if (symbol.name.empty() || !symbol.address || exports_.find(symbol.name) != exports_.end())
-                    continue;
-                const auto inserted = exports_.emplace(symbol.name, symbol.address);
-                if (inserted.second) insertedExports.push_back(symbol.name);
+                if (symbol.name.empty() || !symbol.address) continue;
+                exports_[symbol.name].push_back({key, symbol.address, symbol.binding});
             }
             modules_.emplace(key, module);
-            moduleExportNames_.emplace(key, std::move(insertedExports));
         } catch (...) {
-            const auto inserted = moduleExportNames_.find(key);
-            if (inserted != moduleExportNames_.end()) {
-                for (const auto& name : inserted->second) exports_.erase(name);
-                moduleExportNames_.erase(inserted);
-            } else {
-                for (const auto& name : insertedExports) exports_.erase(name);
-            }
+            RemoveExportsForOwner(key);
             modules_.erase(key);
             memory_.Free(module.allocationBase);
             result.status = PrxLoadStatus::AddressSpaceExhausted;
@@ -87,11 +77,7 @@ public:
         if (it == modules_.end()) return false;
         auto module = it->second;
         if (!UnloadPpuPrx(memory_, module)) return false;
-        const auto names = moduleExportNames_.find(key);
-        if (names != moduleExportNames_.end()) {
-            for (const auto& name : names->second) exports_.erase(name);
-            moduleExportNames_.erase(names);
-        }
+        RemoveExportsForOwner(key);
         modules_.erase(it);
         return true;
     }
@@ -102,7 +88,6 @@ public:
             UnloadPpuPrx(memory_, module);
         }
         modules_.clear();
-        moduleExportNames_.clear();
         exports_.clear();
     }
 
@@ -212,12 +197,29 @@ public:
             return memory_.IsMapped(address, 4, memory::Access::Read);
         }
         const auto symbol = exports_.find(name);
-        if (symbol == exports_.end()) return false;
-        address = symbol->second;
-        return true;
+        if (symbol == exports_.end() || symbol->second.empty()) return false;
+        address = symbol->second.back().address;
+        return memory_.IsMapped(address, 4, memory::Access::Read);
     }
 
 private:
+    struct OwnedExport {
+        std::string owner;
+        std::uint64_t address = 0;
+        std::uint8_t binding = 0;
+    };
+
+    void RemoveExportsForOwner(const std::string& owner) noexcept {
+        for (auto it = exports_.begin(); it != exports_.end();) {
+            auto& providers = it->second;
+            providers.erase(std::remove_if(providers.begin(), providers.end(),
+                [&owner](const OwnedExport& item) { return item.owner == owner; }),
+                providers.end());
+            if (providers.empty()) it = exports_.erase(it);
+            else ++it;
+        }
+    }
+
     static std::string Normalize(const std::filesystem::path& path) {
         auto value = path.lexically_normal().u8string();
         std::transform(value.begin(), value.end(), value.begin(),
@@ -228,8 +230,7 @@ private:
     memory::AddressSpace& memory_;
     std::map<std::string, PrxModule> modules_;
     std::map<std::string, std::uint64_t> firmwareExports_;
-    std::map<std::string, std::uint64_t> exports_;
-    std::map<std::string, std::vector<std::string>> moduleExportNames_;
+    std::map<std::string, std::vector<OwnedExport>> exports_;
 };
 
 } // namespace spx3::loader
