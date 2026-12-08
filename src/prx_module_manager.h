@@ -39,13 +39,19 @@ public:
         }
 
         PrxModule module;
-        const auto resolver = [this](const std::string& name, std::uint64_t& address) {
+        std::vector<std::string> dependencies;
+        const auto resolver = [this, &dependencies](const std::string& name, std::uint64_t& address) {
             const auto firmware = firmwareExports_.find(name);
             if (firmware != firmwareExports_.end()) {
                 address = firmware->second;
                 return true;
             }
-            return ResolveModuleExport(name, address);
+            std::string provider;
+            if (!ResolveModuleExport(name, address, &provider)) return false;
+            if (!provider.empty() &&
+                std::find(dependencies.begin(), dependencies.end(), provider) == dependencies.end())
+                dependencies.push_back(std::move(provider));
+            return true;
         };
         auto result = LoadPpuPrx(path, memory_, module, resolver);
         if (result.status != PrxLoadStatus::Loaded) return result;
@@ -56,8 +62,10 @@ public:
                 exports_[symbol.name].push_back({key, symbol.address, symbol.binding});
             }
             modules_.emplace(key, module);
+            dependencies_[key] = std::move(dependencies);
         } catch (...) {
             RemoveExportsForOwner(key);
+            dependencies_.erase(key);
             modules_.erase(key);
             memory_.Free(module.allocationBase);
             result.status = PrxLoadStatus::AddressSpaceExhausted;
@@ -72,9 +80,16 @@ public:
         const auto key = Normalize(path);
         const auto it = modules_.find(key);
         if (it == modules_.end()) return false;
+        // A provider cannot be unmapped while any loaded consumer references it.
+        for (const auto& item : dependencies_) {
+            if (item.first == key) continue;
+            if (std::find(item.second.begin(), item.second.end(), key) != item.second.end())
+                return false;
+        }
         auto module = it->second;
         if (!UnloadPpuPrx(memory_, module)) return false;
         RemoveExportsForOwner(key);
+        dependencies_.erase(key);
         modules_.erase(it);
         return true;
     }
@@ -85,6 +100,7 @@ public:
             UnloadPpuPrx(memory_, module);
         }
         modules_.clear();
+        dependencies_.clear();
         exports_.clear();
     }
 
@@ -204,15 +220,24 @@ private:
         std::uint8_t binding = 0;
     };
 
-    bool ResolveModuleExport(const std::string& name, std::uint64_t& address) const noexcept {
+    bool ResolveModuleExport(const std::string& name, std::uint64_t& address,
+                             std::string* owner = nullptr) const noexcept {
         const auto symbol = exports_.find(name);
         if (symbol == exports_.end() || symbol->second.empty()) return false;
         // ELF STB_GLOBAL (1) precedes STB_WEAK (2); newest provider wins ties.
         for (auto it = symbol->second.rbegin(); it != symbol->second.rend(); ++it) {
-            if (it->binding == 1 && it->address) { address = it->address; return true; }
+            if (it->binding == 1 && it->address) {
+                address = it->address;
+                if (owner) *owner = it->owner;
+                return true;
+            }
         }
         for (auto it = symbol->second.rbegin(); it != symbol->second.rend(); ++it) {
-            if (it->binding == 2 && it->address) { address = it->address; return true; }
+            if (it->binding == 2 && it->address) {
+                address = it->address;
+                if (owner) *owner = it->owner;
+                return true;
+            }
         }
         return false;
     }
@@ -239,6 +264,7 @@ private:
     std::map<std::string, PrxModule> modules_;
     std::map<std::string, std::uint64_t> firmwareExports_;
     std::map<std::string, std::vector<OwnedExport>> exports_;
+    std::map<std::string, std::vector<std::string>> dependencies_;
 };
 
 } // namespace spx3::loader
