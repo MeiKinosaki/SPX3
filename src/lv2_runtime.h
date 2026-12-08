@@ -118,6 +118,11 @@ public:
             if (thread.exitRequested) {
                 thread.info.status = thread.detached ? ThreadStatus::Detached : ThreadStatus::Exited;
                 thread.info.returnValue = thread.exitValue;
+                if (thread.detached && thread.info.stackBase) {
+                    memory_.Free(thread.info.stackBase);
+                    thread.info.stackBase = 0;
+                    thread.info.stackSize = 0;
+                }
                 ReleaseOwnedMutexes(id);
                 ReleaseJoiners(id);
             } else if (thread.blockRequested) {
@@ -130,8 +135,13 @@ public:
             } else if (result.stopReason == ppu::StepResult::InvalidInstruction ||
                        result.stopReason == ppu::StepResult::MemoryFault ||
                        result.stopReason == ppu::StepResult::Exception) {
-                thread.info.status = ThreadStatus::Exited;
+                thread.info.status = thread.detached ? ThreadStatus::Detached : ThreadStatus::Exited;
                 thread.info.returnValue = kernel::kCellEnosys;
+                if (thread.detached && thread.info.stackBase) {
+                    memory_.Free(thread.info.stackBase);
+                    thread.info.stackBase = 0;
+                    thread.info.stackSize = 0;
+                }
                 ReleaseOwnedMutexes(id);
                 ReleaseJoiners(id);
             } else {
@@ -464,8 +474,8 @@ private:
             state.halted = true;
             return true;
         }
-        memory_.Write64(output, target->second->info.returnValue);
-        state.gpr[3] = 0;
+        state.gpr[3] = memory_.Write64(output, target->second->info.returnValue)
+            ? 0 : kernel::kCellEinval;
         return true;
     }
     bool ThreadDetach(ppu::State& state) noexcept {
@@ -476,7 +486,11 @@ private:
         it->second->detached = true;
         if (it->second->info.status == ThreadStatus::Exited) {
             it->second->info.status = ThreadStatus::Detached;
-            memory_.Free(it->second->info.stackBase);
+            if (it->second->info.stackBase) {
+                memory_.Free(it->second->info.stackBase);
+                it->second->info.stackBase = 0;
+                it->second->info.stackSize = 0;
+            }
         }
         state.gpr[3] = 0;
         return true;
@@ -502,7 +516,7 @@ private:
         const auto id = state.gpr[3];
         const auto priority = static_cast<std::uint32_t>(state.gpr[4]);
         const auto it = threads_.find(id);
-        if (it == threads_.end() || priority < 0x100U) {
+        if (it == threads_.end() || priority < 0x100U || priority > 3071U) {
             state.gpr[3] = kernel::kCellEinval; return true;
         }
         it->second->info.priority = priority;
