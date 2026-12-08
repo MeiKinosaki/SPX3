@@ -84,7 +84,9 @@ inline bool ReadSymbol(const std::vector<std::uint8_t>& bytes, const Section& ta
 inline std::size_t RelocationWidth(std::uint32_t type) noexcept {
     switch (type) {
     case 0: return 0;
-    case 3: case 4: case 5: case 6: return 2;
+    case 3: case 4: case 5: case 6:
+    case 39: case 40: case 41: case 42:
+    case 56: case 57: return 2;
     case 1: case 10: case 26: return 4;
     case 20: case 21: case 22: case 38: case 44: return 8;
     default: return 0;
@@ -106,6 +108,21 @@ inline bool ApplyRelocation(memory::AddressSpace& memory, std::uint64_t place,
         return memory.Write16(place, static_cast<std::uint16_t>(value >> 16));
     case 6: // R_PPC64_ADDR16_HA
         return memory.Write16(place, static_cast<std::uint16_t>((value + 0x8000ULL) >> 16));
+    case 39: // R_PPC64_ADDR16_HIGHER
+        return memory.Write16(place, static_cast<std::uint16_t>(value >> 32));
+    case 40: // R_PPC64_ADDR16_HIGHERA
+        return memory.Write16(place, static_cast<std::uint16_t>((value + 0x80000000ULL) >> 32));
+    case 41: // R_PPC64_ADDR16_HIGHEST
+        return memory.Write16(place, static_cast<std::uint16_t>(value >> 48));
+    case 42: // R_PPC64_ADDR16_HIGHESTA
+        return memory.Write16(place, static_cast<std::uint16_t>((value + 0x800080008000ULL) >> 48));
+    case 56: case 57: { // DS-form address relocations; preserve the low XO bits
+        std::uint16_t instruction = 0;
+        if (!memory.Read16(place, instruction)) return false;
+        instruction = static_cast<std::uint16_t>((instruction & 0x0003U) |
+            (static_cast<std::uint16_t>(value) & 0xFFFCU));
+        return memory.Write16(place, instruction);
+    }
     case 10: { // R_PPC64_REL24
         std::uint32_t instruction = 0;
         if (!memory.Read32(place, instruction)) return false;
