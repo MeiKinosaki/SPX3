@@ -41,17 +41,24 @@ public:
         PrxModule module;
         std::vector<std::string> dependencies;
         const auto resolver = [this, &dependencies](const std::string& name, std::uint64_t& address) {
-            const auto firmware = firmwareExports_.find(name);
-            if (firmware != firmwareExports_.end()) {
-                address = firmware->second;
+            try {
+                const auto firmware = firmwareExports_.find(name);
+                if (firmware != firmwareExports_.end()) {
+                    address = firmware->second;
+                    return true;
+                }
+                std::string provider;
+                if (!ResolveModuleExport(name, address, &provider)) return false;
+                if (!provider.empty() &&
+                    std::find(dependencies.begin(), dependencies.end(), provider) == dependencies.end())
+                    dependencies.push_back(std::move(provider));
                 return true;
+            } catch (...) {
+                // Treat host allocation failure as an unresolved import. The
+                // PRX loader then rolls back its guest allocation instead of
+                // allowing an exception to escape with partially mapped code.
+                return false;
             }
-            std::string provider;
-            if (!ResolveModuleExport(name, address, &provider)) return false;
-            if (!provider.empty() &&
-                std::find(dependencies.begin(), dependencies.end(), provider) == dependencies.end())
-                dependencies.push_back(std::move(provider));
-            return true;
         };
         auto result = LoadPpuPrx(path, memory_, module, resolver);
         if (result.status != PrxLoadStatus::Loaded) return result;
@@ -76,7 +83,7 @@ public:
         return result;
     }
 
-    bool Unload(const std::filesystem::path& path) noexcept {
+    bool Unload(const std::filesystem::path& path) {
         const auto key = Normalize(path);
         const auto it = modules_.find(key);
         if (it == modules_.end()) return false;
@@ -197,7 +204,7 @@ public:
         return summary;
     }
 
-    const PrxModule* Find(const std::filesystem::path& path) const noexcept {
+    const PrxModule* Find(const std::filesystem::path& path) const {
         const auto it = modules_.find(Normalize(path));
         return it == modules_.end() ? nullptr : &it->second;
     }
@@ -221,7 +228,7 @@ private:
     };
 
     bool ResolveModuleExport(const std::string& name, std::uint64_t& address,
-                             std::string* owner = nullptr) const noexcept {
+                             std::string* owner = nullptr) const {
         const auto symbol = exports_.find(name);
         if (symbol == exports_.end() || symbol->second.empty()) return false;
         // ELF STB_GLOBAL (1) precedes STB_WEAK (2); newest provider wins ties.
