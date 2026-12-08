@@ -102,13 +102,33 @@ public:
     }
 
     void UnloadAll() noexcept {
-        for (auto& item : modules_) {
-            auto module = item.second;
-            UnloadPpuPrx(memory_, module);
+        // Unload consumers before providers. A provider remains mapped while
+        // any still-loaded consumer has relocations pointing into it.
+        bool progress = true;
+        while (!modules_.empty() && progress) {
+            progress = false;
+            for (auto it = modules_.begin(); it != modules_.end();) {
+                const auto& key = it->first;
+                bool hasDependents = false;
+                for (const auto& dependency : dependencies_) {
+                    if (dependency.first == key) continue;
+                    if (std::find(dependency.second.begin(), dependency.second.end(), key) !=
+                        dependency.second.end()) {
+                        hasDependents = true;
+                        break;
+                    }
+                }
+                if (hasDependents || !UnloadPpuPrx(memory_, it->second)) {
+                    ++it;
+                    continue;
+                }
+                RemoveExportsForOwner(key);
+                dependencies_.erase(key);
+                it = modules_.erase(it);
+                progress = true;
+            }
         }
-        modules_.clear();
-        dependencies_.clear();
-        exports_.clear();
+        // Cycles or guest-memory release failures retain their bookkeeping.
     }
 
     struct DirectoryLoadSummary {
