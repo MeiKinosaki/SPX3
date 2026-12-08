@@ -45,10 +45,7 @@ public:
                 address = firmware->second;
                 return true;
             }
-            const auto symbol = exports_.find(name);
-            if (symbol == exports_.end() || symbol->second.empty()) return false;
-            address = symbol->second.back().address;
-            return true;
+            return ResolveModuleExport(name, address);
         };
         auto result = LoadPpuPrx(path, memory_, module, resolver);
         if (result.status != PrxLoadStatus::Loaded) return result;
@@ -196,9 +193,7 @@ public:
             address = firmware->second;
             return memory_.IsMapped(address, 4, memory::Access::Read);
         }
-        const auto symbol = exports_.find(name);
-        if (symbol == exports_.end() || symbol->second.empty()) return false;
-        address = symbol->second.back().address;
+        if (!ResolveModuleExport(name, address)) return false;
         return memory_.IsMapped(address, 4, memory::Access::Read);
     }
 
@@ -208,6 +203,19 @@ private:
         std::uint64_t address = 0;
         std::uint8_t binding = 0;
     };
+
+    bool ResolveModuleExport(const std::string& name, std::uint64_t& address) const noexcept {
+        const auto symbol = exports_.find(name);
+        if (symbol == exports_.end() || symbol->second.empty()) return false;
+        // ELF STB_GLOBAL (1) precedes STB_WEAK (2); newest provider wins ties.
+        for (auto it = symbol->second.rbegin(); it != symbol->second.rend(); ++it) {
+            if (it->binding == 1 && it->address) { address = it->address; return true; }
+        }
+        for (auto it = symbol->second.rbegin(); it != symbol->second.rend(); ++it) {
+            if (it->binding == 2 && it->address) { address = it->address; return true; }
+        }
+        return false;
+    }
 
     void RemoveExportsForOwner(const std::string& owner) noexcept {
         for (auto it = exports_.begin(); it != exports_.end();) {
