@@ -36,7 +36,11 @@ public:
 
     bool StartProcess(const ppu::State& initial, std::uint64_t stackBase,
                       std::uint64_t stackSize, const std::string& name = "main") {
-        threads_.clear();
+        // Starting a new process first tears down the previous process domain.
+        // If PRX dependencies or guest-memory release failures prevent complete
+        // unloading, refuse to start over stale module mappings.
+        StopProcess();
+        if (modules_.ModuleCount() != 0) return false;
         spu_.DestroyAll();
         mutexes_.clear();
         nextMutexId_ = 1;
