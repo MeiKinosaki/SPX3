@@ -352,7 +352,16 @@ inline PrxLoadResult LoadPpuPrx(const std::filesystem::path& path,
             const auto* raw = bytes.data() + static_cast<std::size_t>(
                 symbolTable.offset + index * symbolTable.entrySize);
             const std::uint8_t binding = static_cast<std::uint8_t>(raw[4] >> 4);
-            if ((binding != 1 && binding != 2) || symbol.section == 0 || symbol.name == 0)
+            const std::uint8_t type = static_cast<std::uint8_t>(raw[4] & 0x0f);
+            const std::uint8_t visibility = static_cast<std::uint8_t>(raw[5] & 0x03);
+            // Only default/protected, externally meaningful symbols are
+            // published. STT_NOTYPE, STT_OBJECT and STT_FUNC are supported;
+            // hidden/internal and TLS/section/file/IFUNC symbols are not
+            // valid candidates for this name-based module export table.
+            if ((binding != 1 && binding != 2) ||
+                (type != 0 && type != 1 && type != 2) ||
+                (visibility != 0 && visibility != 3) ||
+                symbol.section == 0 || symbol.name == 0)
                 continue;
             std::string name;
             if (!prx_detail::ReadString(bytes, strings, symbol.name, name) || name.empty()) continue;
