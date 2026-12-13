@@ -130,6 +130,8 @@ GitHub Actions workflow: `.github/workflows/windows-ci.yml`. It builds Windows x
 
 - Added an initial host-side List DMA enqueue API to `src/spu_interpreter.h`. `DmaListElement` describes each validated transfer, and `EnqueueDmaList` checks the whole list (GET/PUT opcode, 16 KiB per-element limit, 16-byte alignment, Local Store bounds, queue capacity) before atomically replacing the queue. A failed validation/allocation leaves the existing queue unchanged; accepted elements share the selected MFC tag. This is not yet guest-memory descriptor decoding or full hardware-accurate List DMA semantics. No build or tests are claimed.
 
+- Corrected SPU MFC list-DMA tag completion in `src/spu_interpreter.h`: multiple list elements sharing one tag no longer mark that tag complete after the first element. Completion is published only after the last queued command with that tag has finished; per-element transfer failures remain separately recorded. This prevents premature guest-visible completion for multi-element list transfers. The list path remains a limited, non-stalling subset; no build, tests, or game boot are claimed.
+
 ## Validation policy
 A feature is considered implemented only when code exists; compiled only after a successful build; and tested only after a reproducible test has actually run. These statuses are tracked separately.
 
