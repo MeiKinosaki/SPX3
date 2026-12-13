@@ -134,6 +134,8 @@ GitHub Actions workflow: `.github/workflows/windows-ci.yml`. It builds Windows x
 
 - Expanded the partial PPU integer core in `src/ppu_interpreter.h` with `popcntb` (PowerPC population count per byte), producing eight independent byte counts from the source GPR. This is one additional decoded instruction and does not imply complete PPU/VMX coverage. No build, tests, or commercial-game boot are claimed.
 
+- Expanded the PPU integer core with `popcntb` in `src/ppu_interpreter.h`, computing the population count independently for each of the eight bytes in a 64-bit GPR and placing each count in its corresponding byte. Added a portable, bounded dirty-register collection API to `src/rsx_method_state.h` and exposed it through `src/rsx_command_pipeline.h`, allowing a future renderer to enumerate changed RSX methods without allocation and acknowledge them individually. These are CPU instruction coverage and RSX state-consumption improvements; they do not implement VMX, RSX register semantics, rasterization, or a graphics backend. No build, tests, or game boot are claimed.
+
 ## Validation policy
 A feature is considered implemented only when code exists; compiled only after a successful build; and tested only after a reproducible test has actually run. These statuses are tracked separately.
 
