@@ -332,8 +332,23 @@ public:
             state_.gpr[rt] = result;
             return StepResult::Executed;
         }
-        case 10: SetCrField((op >> 23) & 7U, state_.gpr[ra], uimm, false); return StepResult::Executed; // cmplwi
-        case 11: SetCrField((op >> 23) & 7U, state_.gpr[ra], static_cast<std::uint64_t>(simm), true); return StepResult::Executed; // cmpwi
+        case 10: { // cmpwi / cmpdi unsigned immediate comparison
+            const unsigned field = (op >> 23U) & 7U;
+            const bool is64 = (op & (1U << 21U)) != 0;
+            const std::uint64_t lhs = is64 ? state_.gpr[ra] :
+                static_cast<std::uint32_t>(state_.gpr[ra]);
+            SetCrField(field, lhs, uimm, false);
+            return StepResult::Executed;
+        }
+        case 11: { // cmpwi / cmpdi signed immediate comparison
+            const unsigned field = (op >> 23U) & 7U;
+            const bool is64 = (op & (1U << 21U)) != 0;
+            const std::uint64_t lhs = is64 ? state_.gpr[ra] :
+                static_cast<std::uint64_t>(static_cast<std::int64_t>(
+                    static_cast<std::int32_t>(state_.gpr[ra])));
+            SetCrField(field, lhs, static_cast<std::uint64_t>(simm), true);
+            return StepResult::Executed;
+        }
         case 12: // addic: add signed immediate and update XER[CA]
         case 13: { // addic.: same operation, also updates CR0
             const std::uint64_t lhs = ra ? state_.gpr[ra] : 0;
@@ -705,35 +720,6 @@ public:
                 if (op & 1U) SetCrField(0, result, 0, true);
                 return StepResult::Executed;
             }
-            // Core register-register integer arithmetic and logical operations.
-            // The Rc bit is handled uniformly through the existing CR0 helper.
-            if (xo == 266U || xo == 40U) { // add / subf
-                const std::uint64_t lhs = xo == 266U ? state_.gpr[ra] : state_.gpr[rb];
-                const std::uint64_t rhs = xo == 266U ? state_.gpr[rb] : state_.gpr[ra];
-                const std::uint64_t value = xo == 266U ? lhs + rhs : lhs - rhs;
-                state_.gpr[rt] = value;
-                if (op & 1U) SetCrField(0, value, 0, true);
-                return StepResult::Executed;
-            }
-            if (xo == 28U || xo == 60U || xo == 444U || xo == 316U ||
-                xo == 124U || xo == 476U || xo == 284U) {
-                const std::uint64_t a = state_.gpr[rt];
-                const std::uint64_t b = state_.gpr[rb];
-                std::uint64_t value = 0;
-                switch (xo) {
-                case 28U: value = a & b; break;                 // and
-                case 60U: value = a & ~b; break;                // andc
-                case 444U: value = a | b; break;                // or
-                case 316U: value = a ^ b; break;                // xor
-                case 124U: value = ~(a | b); break;             // nor
-                case 476U: value = ~(a & b); break;             // nand
-                case 284U: value = ~(a ^ b); break;             // eqv
-                default: return StepResult::InvalidInstruction;
-                }
-                state_.gpr[ra] = value;
-                if (op & 1U) SetCrField(0, value, 0, true);
-                return StepResult::Executed;
-            }
             if (xo == 26U) { // cntlzw
                 const std::uint32_t v=static_cast<std::uint32_t>(state_.gpr[rt]);
                 state_.gpr[ra]=CountLeadingZeros32(v);
@@ -845,8 +831,25 @@ public:
                 if (op & 1U) SetCrField(0, state_.gpr[rt], 0, true);
                 return StepResult::Executed;
             }
-            if (xo == 0U) { SetCrField((op >> 23) & 7U, state_.gpr[ra], state_.gpr[rb], true); return StepResult::Executed; } // cmp
-            if (xo == 32U) { SetCrField((op >> 23) & 7U, state_.gpr[ra], state_.gpr[rb], false); return StepResult::Executed; } // cmpl
+            if (xo == 0U || xo == 32U) { // cmpw/cmpd and cmplw/cmpld
+                const unsigned field = (op >> 23U) & 7U;
+                const bool is64 = (op & (1U << 21U)) != 0;
+                const bool signedCompare = xo == 0U;
+                std::uint64_t lhs = state_.gpr[ra], rhs = state_.gpr[rb];
+                if (!is64) {
+                    if (signedCompare) {
+                        lhs = static_cast<std::uint64_t>(static_cast<std::int64_t>(
+                            static_cast<std::int32_t>(lhs)));
+                        rhs = static_cast<std::uint64_t>(static_cast<std::int64_t>(
+                            static_cast<std::int32_t>(rhs)));
+                    } else {
+                        lhs = static_cast<std::uint32_t>(lhs);
+                        rhs = static_cast<std::uint32_t>(rhs);
+                    }
+                }
+                SetCrField(field, lhs, rhs, signedCompare);
+                return StepResult::Executed;
+            }
             if (xo == 28U) { state_.gpr[ra] = state_.gpr[rt] & state_.gpr[rb]; if (op & 1U) SetCrField(0, state_.gpr[ra], 0, true); return StepResult::Executed; } // and
             if (xo == 60U) { state_.gpr[ra] = state_.gpr[rt] & ~state_.gpr[rb]; if (op & 1U) SetCrField(0, state_.gpr[ra], 0, true); return StepResult::Executed; } // andc
             if (xo == 124U) { state_.gpr[ra] = ~(state_.gpr[rt] | state_.gpr[rb]); if (op & 1U) SetCrField(0, state_.gpr[ra], 0, true); return StepResult::Executed; } // nor
