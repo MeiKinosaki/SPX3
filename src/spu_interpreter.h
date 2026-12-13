@@ -48,6 +48,7 @@ public:
     static constexpr unsigned kMfcSize = 19, kMfcTagId = 20, kMfcCommand = 21;
     static constexpr unsigned kMfcTagMask = 22, kMfcTagUpdate = 23, kMfcTagStatus = 24;
     static constexpr std::uint32_t kMfcGet = 0x40, kMfcPut = 0x20;
+    static constexpr std::uint32_t kMfcGetList = 0x44, kMfcPutList = 0x24;
     static constexpr std::uint32_t kMfcTagUpdateImmediate = 0;
     static constexpr std::uint32_t kMfcTagUpdateAny = 1;
     static constexpr std::uint32_t kMfcTagUpdateAll = 2;
@@ -108,23 +109,19 @@ public:
         return true;
     }
 
-    // Decode the currently supported aligned subset of guest MFC List DMA.
-    // MFC_EAL holds the LS address of the 8-byte descriptors; MFC_Size is
-    // the descriptor-array byte length; MFC_LSA is the first data LS address.
-    // Stall/notify and sub-16-byte elements are rejected until their event and
-    // alignment semantics are implemented.
+    // Decode the aligned, non-stalling GETL/PUTL subset. For list commands,
+    // MFC_EAL is the Local Store address of the descriptor array and MFC_Size
+    // is the number of 8-byte descriptors (not the array byte length).
     bool EnqueueDmaListFromLocalStore(std::uint32_t opcode) noexcept {
-        if ((opcode != kMfcGet && opcode != kMfcPut) ||
-            mfcTagId_ >= 32U || mfcSize_ == 0U ||
-            (mfcEal_ & 7U) != 0U || (mfcSize_ & 7U) != 0U ||
-            mfcSize_ > 16U * 1024U) return false;
-        const std::size_t count = mfcSize_ / 8U;
-        if (count == 0U || count > 16U || count > 16U - dmaQueue_.size())
-            return false;
+        if ((opcode != kMfcGetList && opcode != kMfcPutList) ||
+            mfcTagId_ >= 32U || mfcSize_ == 0U || mfcSize_ > 2048U ||
+            (mfcEal_ & 7U) != 0U ||
+            mfcSize_ > 16U - dmaQueue_.size()) return false;
 
+        const std::size_t count = mfcSize_;
         std::vector<DmaListElement> elements;
         try { elements.reserve(count); } catch (...) { return false; }
-        std::uint32_t currentLs = mfcLsa_;
+        std::uint64_t currentLs = mfcLsa_;
         for (std::size_t i = 0; i < count; ++i) {
             std::uint8_t descriptor[8]{};
             const std::uint64_t descriptorAddress =
@@ -143,17 +140,19 @@ public:
             const bool notify = (lts & 0x80000000U) != 0U;
             const std::uint32_t reserved = (lts >> 15U) & 0xFFFFU;
             const std::uint32_t size = lts & 0x7FFFU;
-            if (notify || reserved != 0U || size == 0U ||
-                (size & 15U) != 0U ||
-                !AlignedDma(currentLs, (std::uint64_t(mfcEah_) << 32U) | eal, size))
-                return false;
-            elements.push_back(DmaListElement{currentLs,
-                (std::uint64_t(mfcEah_) << 32U) | eal, size, opcode});
-            const std::uint64_t nextLs =
-                (static_cast<std::uint64_t>(currentLs) + size + 15U) & ~std::uint64_t(15U);
-            if (nextLs > kLocalStoreSize && i + 1U < count) return false;
-            currentLs = static_cast<std::uint32_t>(nextLs);
+            if (notify || reserved != 0U) return false;
+            if (size == 0U) continue; // A zero-sized element is explicitly skipped.
+            if ((size & 15U) != 0U ||
+                !AlignedDma(static_cast<std::uint32_t>(currentLs),
+                    (std::uint64_t(mfcEah_) << 32U) | eal, size)) return false;
+
+            elements.push_back(DmaListElement{static_cast<std::uint32_t>(currentLs),
+                (std::uint64_t(mfcEah_) << 32U) | eal, size,
+                opcode == kMfcGetList ? kMfcGet : kMfcPut});
+            currentLs = (currentLs + size + 15U) & ~std::uint64_t(15U);
+            if (currentLs > kLocalStoreSize && i + 1U < count) return false;
         }
+        if (elements.empty()) return false;
         return EnqueueDmaList(elements);
     }
 
@@ -203,7 +202,10 @@ public:
         case kMfcEal: mfcEal_ = value; return true;
         case kMfcSize: mfcSize_ = value; return true;
         case kMfcTagId: mfcTagId_ = value & 31U; return true;
-        case kMfcCommand: return EnqueueDma(value);
+        case kMfcCommand:
+            if (value == kMfcGetList || value == kMfcPutList)
+                return EnqueueDmaListFromLocalStore(value);
+            return EnqueueDma(value);
         case kMfcTagMask: mfcTagMask_ = value; return true;
         case kMfcTagUpdate:
             if (value > kMfcTagUpdateAll) return false;
