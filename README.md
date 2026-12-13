@@ -110,6 +110,9 @@ GitHub Actions workflow: `.github/workflows/windows-ci.yml`. It builds Windows x
 
 - Hardened LV2 PPU thread creation in `src/lv2_runtime.h`: validates the priority lower and upper bounds and stack-rounding overflow, wraps host allocations/container insertion in exception handling, prepares the complete thread before publishing it, writes the guest-visible thread ID only after insertion, and rolls back the thread and guest stack if publishing the ID fails. This improves failure atomicity; it does not establish full PS3 ABI compatibility. No build or tests are claimed.
 
+
+- Refined LV2 PPU thread join ownership in `src/lv2_runtime.h`: a joinable thread now records a single joining thread, detached/already-claimed targets are rejected, detach is refused after a join claim, and the target stack is reclaimed after a successful join result is written to guest memory. Immediate and awakened join paths use the same successful-write reclamation rule. This is a lifecycle improvement only; syscall ABI compatibility and race-free behavior still require validation. No build or tests are claimed.
+
 ## Validation policy
 A feature is considered implemented only when code exists; compiled only after a successful build; and tested only after a reproducible test has actually run. These statuses are tracked separately.
 
