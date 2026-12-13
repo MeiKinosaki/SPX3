@@ -65,9 +65,16 @@ public:
     std::uint32_t DmaFaultCount() const noexcept { return dmaFaultCount_; }
     // Bit mask of tags whose most recently enqueued command completed with an error.
     std::uint32_t FailedDmaTags() const noexcept { return failedDmaTags_; }
+    // Returns and clears the selected failed-tag bits for host-side diagnostics.
+    std::uint32_t TakeFailedDmaTags(std::uint32_t mask = 0xFFFFFFFFU) noexcept {
+        const std::uint32_t selected = failedDmaTags_ & mask;
+        failedDmaTags_ &= ~selected;
+        return selected;
+    }
 
     bool EnqueueDma(std::uint32_t opcode) noexcept {
-        if (dmaQueue_.size() >= 16U || mfcSize_ == 0 || mfcTagId_ >= 32U) return false;
+        if ((opcode != kMfcGet && opcode != kMfcPut) ||
+            dmaQueue_.size() >= 16U || mfcSize_ == 0 || mfcTagId_ >= 32U) return false;
         DmaCommand command{mfcLsa_, (std::uint64_t(mfcEah_) << 32U) | mfcEal_,
                            mfcSize_, mfcTagId_, opcode};
         if (!AlignedDma(command.localStoreAddress, command.effectiveAddress, command.size))
