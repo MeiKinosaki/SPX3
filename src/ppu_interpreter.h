@@ -555,13 +555,47 @@ public:
                 state_.pc = state_.srr0;
                 return StepResult::Executed;
             }
-            if (xo != 16U) return StepResult::InvalidInstruction; // bclr / blr
-            const unsigned bo = (op >> 21) & 31U;
-            const unsigned bi = (op >> 16) & 31U;
-            const std::uint64_t target = state_.lr & ~std::uint64_t(3);
-            if (op & 1U) state_.lr = current + 4;
-            if (BranchCondition(bo, bi)) state_.pc = target;
-            return StepResult::Executed;
+            if (xo == 150U) return StepResult::Executed; // isync: execution serialization placeholder
+            if (xo == 16U || xo == 528U) { // bclr / bcctr
+                const unsigned bo = (op >> 21U) & 31U;
+                const unsigned bi = (op >> 16U) & 31U;
+                const std::uint64_t target = (xo == 16U ? state_.lr : state_.ctr) & ~std::uint64_t(3);
+                if (xo == 528U && (bo & 0x04U) == 0U)
+                    return StepResult::InvalidInstruction; // bcctr cannot decrement/test CTR
+                bool take = true;
+                if ((bo & 0x10U) == 0U) {
+                    const bool bit = ((state_.cr >> (31U - bi)) & 1U) != 0U;
+                    take = bit == ((bo & 0x08U) != 0U);
+                }
+                if (op & 1U) state_.lr = current + 4U;
+                if (take) state_.pc = target;
+                return StepResult::Executed;
+            }
+            // CR logical instructions use architectural bit numbering (0 is MSB).
+            if (xo == 33U || xo == 129U || xo == 193U || xo == 225U ||
+                xo == 257U || xo == 289U || xo == 417U || xo == 449U) {
+                const unsigned bt = (op >> 21U) & 31U;
+                const unsigned ba = (op >> 16U) & 31U;
+                const unsigned bb = (op >> 11U) & 31U;
+                const bool a = ((state_.cr >> (31U - ba)) & 1U) != 0U;
+                const bool b = ((state_.cr >> (31U - bb)) & 1U) != 0U;
+                bool value = false;
+                switch (xo) {
+                case 33U: value = !(a || b); break;       // crnor
+                case 129U: value = a && !b; break;       // crandc
+                case 193U: value = a != b; break;        // crxor
+                case 225U: value = !(a && b); break;     // crnand
+                case 257U: value = a && b; break;        // crand
+                case 289U: value = a == b; break;        // creqv
+                case 417U: value = a || !b; break;       // crorc
+                case 449U: value = a || b; break;        // cror
+                default: return StepResult::InvalidInstruction;
+                }
+                const std::uint32_t mask = 1U << (31U - bt);
+                state_.cr = value ? (state_.cr | mask) : (state_.cr & ~mask);
+                return StepResult::Executed;
+            }
+            return StepResult::InvalidInstruction;
         }
         case 20: case 21: case 23: { // rlwimi / rlwinm / rlwnm
             const unsigned sh = primary == 23U
