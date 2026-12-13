@@ -107,6 +107,9 @@ GitHub Actions workflow: `.github/workflows/windows-ci.yml`. It builds Windows x
 
 - Added `src/rsx_command_pipeline.h` to connect the incremental FIFO decoder directly to `MethodState`. The pipeline exposes validated method submissions, raw register reads, dirty flags, generation count, pending packet count, write count, and reset. This is an integrated command-to-state path only; it does not decode named RSX register semantics or render graphics. No build, tests, or commercial-game rendering are claimed.
 
+
+- Hardened LV2 PPU thread creation in `src/lv2_runtime.h`: validates the priority lower and upper bounds and stack-rounding overflow, wraps host allocations/container insertion in exception handling, prepares the complete thread before publishing it, writes the guest-visible thread ID only after insertion, and rolls back the thread and guest stack if publishing the ID fails. This improves failure atomicity; it does not establish full PS3 ABI compatibility. No build or tests are claimed.
+
 ## Validation policy
 A feature is considered implemented only when code exists; compiled only after a successful build; and tested only after a reproducible test has actually run. These statuses are tracked separately.
 
