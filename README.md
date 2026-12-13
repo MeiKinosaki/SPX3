@@ -132,6 +132,8 @@ GitHub Actions workflow: `.github/workflows/windows-ci.yml`. It builds Windows x
 
 - Corrected SPU MFC list-DMA tag completion in `src/spu_interpreter.h`: multiple list elements sharing one tag no longer mark that tag complete after the first element. Completion is published only after the last queued command with that tag has finished; per-element transfer failures remain separately recorded. This prevents premature guest-visible completion for multi-element list transfers. The list path remains a limited, non-stalling subset; no build, tests, or game boot are claimed.
 
+- Expanded the partial PPU integer core in `src/ppu_interpreter.h` with `popcntb` (PowerPC population count per byte), producing eight independent byte counts from the source GPR. This is one additional decoded instruction and does not imply complete PPU/VMX coverage. No build, tests, or commercial-game boot are claimed.
+
 ## Validation policy
 A feature is considered implemented only when code exists; compiled only after a successful build; and tested only after a reproducible test has actually run. These statuses are tracked separately.
 
