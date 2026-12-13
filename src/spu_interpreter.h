@@ -108,6 +108,55 @@ public:
         return true;
     }
 
+    // Decode the currently supported aligned subset of guest MFC List DMA.
+    // MFC_EAL holds the LS address of the 8-byte descriptors; MFC_Size is
+    // the descriptor-array byte length; MFC_LSA is the first data LS address.
+    // Stall/notify and sub-16-byte elements are rejected until their event and
+    // alignment semantics are implemented.
+    bool EnqueueDmaListFromLocalStore(std::uint32_t opcode) noexcept {
+        if ((opcode != kMfcGet && opcode != kMfcPut) ||
+            mfcTagId_ >= 32U || mfcSize_ == 0U ||
+            (mfcEal_ & 7U) != 0U || (mfcSize_ & 7U) != 0U ||
+            mfcSize_ > 16U * 1024U) return false;
+        const std::size_t count = mfcSize_ / 8U;
+        if (count == 0U || count > 16U || count > 16U - dmaQueue_.size())
+            return false;
+
+        std::vector<DmaListElement> elements;
+        try { elements.reserve(count); } catch (...) { return false; }
+        std::uint32_t currentLs = mfcLsa_;
+        for (std::size_t i = 0; i < count; ++i) {
+            std::uint8_t descriptor[8]{};
+            const std::uint64_t descriptorAddress =
+                static_cast<std::uint64_t>(mfcEal_) + i * 8U;
+            if (descriptorAddress > std::numeric_limits<std::uint32_t>::max() ||
+                !state_.ReadLocalStore(static_cast<std::uint32_t>(descriptorAddress),
+                                       descriptor, sizeof(descriptor))) return false;
+            const std::uint32_t lts =
+                (std::uint32_t(descriptor[0]) << 24U) |
+                (std::uint32_t(descriptor[1]) << 16U) |
+                (std::uint32_t(descriptor[2]) << 8U) | descriptor[3];
+            const std::uint32_t eal =
+                (std::uint32_t(descriptor[4]) << 24U) |
+                (std::uint32_t(descriptor[5]) << 16U) |
+                (std::uint32_t(descriptor[6]) << 8U) | descriptor[7];
+            const bool notify = (lts & 0x80000000U) != 0U;
+            const std::uint32_t reserved = (lts >> 15U) & 0xFFFFU;
+            const std::uint32_t size = lts & 0x7FFFU;
+            if (notify || reserved != 0U || size == 0U ||
+                (size & 15U) != 0U ||
+                !AlignedDma(currentLs, (std::uint64_t(mfcEah_) << 32U) | eal, size))
+                return false;
+            elements.push_back(DmaListElement{currentLs,
+                (std::uint64_t(mfcEah_) << 32U) | eal, size, opcode});
+            const std::uint64_t nextLs =
+                (static_cast<std::uint64_t>(currentLs) + size + 15U) & ~std::uint64_t(15U);
+            if (nextLs > kLocalStoreSize && i + 1U < count) return false;
+            currentLs = static_cast<std::uint32_t>(nextLs);
+        }
+        return EnqueueDmaList(elements);
+    }
+
     bool EnqueueDma(std::uint32_t opcode) noexcept {
         if ((opcode != kMfcGet && opcode != kMfcPut) ||
             dmaQueue_.size() >= 16U || mfcSize_ == 0 || mfcTagId_ >= 32U) return false;
