@@ -404,44 +404,70 @@ private:
         if (!memory_.IsMapped(outputId, 8, memory::Access::Write) ||
             !memory_.Read32(parameter, entry) || !memory_.Read32(parameter + 4, tls) ||
             !memory_.IsMapped(entry, 4, memory::Access::Read) ||
-            priority > 3071U || (flags & ~0x3ULL) != 0) {
+            priority < 0x100U || priority > 3071U || (flags & ~0x3ULL) != 0) {
             state.gpr[3] = kernel::kCellEinval; return true;
         }
         const std::uint64_t stackSize = std::max<std::uint64_t>(requestedStack, 64U * 1024U);
-        if (stackSize > 8U * 1024U * 1024U) {
+        if (stackSize > 8U * 1024U * 1024U ||
+            stackSize > UINT64_MAX - 0xFFFFULL) {
             state.gpr[3] = kernel::kCellEinval; return true;
         }
         const std::uint64_t rounded = (stackSize + 0xFFFFULL) & ~0xFFFFULL;
-        std::string name = "ppu-thread";
-        if (nameAddress && memory_.IsMapped(nameAddress, 1, memory::Access::Read)) {
-            name.clear();
-            for (std::size_t i = 0; i < 32; ++i) {
-                std::uint8_t ch = 0;
-                if (!memory_.Read(nameAddress + i, &ch, 1) || !ch) break;
-                name.push_back(static_cast<char>(ch));
-            }
-            if (name.empty()) name = "ppu-thread";
-        }
         std::uint32_t stackBase = 0;
         if (!memory_.Allocate(rounded, 0x10000ULL, stackBase)) {
             state.gpr[3] = kernel::kCellEnomem; return true;
         }
-        auto thread = std::make_unique<Thread>();
-        const std::uint64_t id = nextThreadId_++;
-        thread->info.id = id; thread->info.entry = entry;
-        thread->info.stackBase = stackBase; thread->info.stackSize = rounded;
-        thread->info.priority = priority; thread->info.name = std::move(name);
-        thread->cpu = std::make_unique<ppu::Interpreter>(memory_);
-        auto& child = thread->cpu->state();
-        child.pc = entry;
-        child.gpr[1] = (static_cast<std::uint64_t>(stackBase) + rounded - 0x100ULL) & ~15ULL;
-        child.gpr[3] = argument; child.gpr[4] = argument4; child.gpr[13] = tls;
-        thread->context.runtime = this; thread->context.threadId = id;
-        thread->cpu->SetSyscallHandler(&Runtime::DispatchSyscall, &thread->context);
-        if (!memory_.Write64(outputId, id)) {
-            memory_.Free(stackBase); state.gpr[3] = kernel::kCellEinval; return true;
+
+        try {
+            std::string name = "ppu-thread";
+            if (nameAddress && memory_.IsMapped(nameAddress, 1, memory::Access::Read)) {
+                name.clear();
+                for (std::size_t i = 0; i < 32; ++i) {
+                    std::uint8_t ch = 0;
+                    if (!memory_.Read(nameAddress + i, &ch, 1) || !ch) break;
+                    name.push_back(static_cast<char>(ch));
+                }
+                if (name.empty()) name = "ppu-thread";
+            }
+
+            auto thread = std::make_unique<Thread>();
+            const std::uint64_t id = nextThreadId_;
+            thread->info.id = id;
+            thread->info.entry = entry;
+            thread->info.stackBase = stackBase;
+            thread->info.stackSize = rounded;
+            thread->info.priority = priority;
+            thread->info.name = std::move(name);
+            thread->cpu = std::make_unique<ppu::Interpreter>(memory_);
+            auto& child = thread->cpu->state();
+            child.pc = entry;
+            child.gpr[1] = (static_cast<std::uint64_t>(stackBase) + rounded - 0x100ULL) & ~15ULL;
+            child.gpr[3] = argument;
+            child.gpr[4] = argument4;
+            child.gpr[13] = tls;
+            thread->context.runtime = this;
+            thread->context.threadId = id;
+            thread->cpu->SetSyscallHandler(&Runtime::DispatchSyscall, &thread->context);
+
+            // Publish the fully initialized thread, then publish its guest ID.
+            const auto inserted = threads_.emplace(id, std::move(thread));
+            if (!inserted.second) {
+                memory_.Free(stackBase);
+                state.gpr[3] = kernel::kCellEnomem;
+                return true;
+            }
+            if (!memory_.Write64(outputId, id)) {
+                threads_.erase(id);
+                memory_.Free(stackBase);
+                state.gpr[3] = kernel::kCellEinval;
+                return true;
+            }
+            ++nextThreadId_;
+        } catch (...) {
+            memory_.Free(stackBase);
+            state.gpr[3] = kernel::kCellEnomem;
+            return true;
         }
-        threads_.emplace(id, std::move(thread));
         state.gpr[3] = 0;
         return true;
     }
