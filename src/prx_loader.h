@@ -535,6 +535,9 @@ inline PrxLoadResult LoadPpuPrx(const std::filesystem::path& path,
         if (section.type == kShtScePpuRela)
             ppuRelaRanges.emplace_back(section.offset, section.size);
     }
+    std::sort(ppuRelaRanges.begin(), ppuRelaRanges.end());
+    ppuRelaRanges.erase(std::unique(ppuRelaRanges.begin(), ppuRelaRanges.end()),
+                        ppuRelaRanges.end());
     for (const auto& range : ppuRelaRanges) {
         const auto fileOffset = range.first;
         const auto fileSize = range.second;
@@ -548,14 +551,10 @@ inline PrxLoadResult LoadPpuPrx(const std::filesystem::path& path,
         for (std::uint64_t offset = 0; offset < fileSize; offset += kPpuRelaEntrySize) {
             const auto* r = bytes.data() + static_cast<std::size_t>(fileOffset + offset);
             const auto targetOffset = Be64(r);
-            const auto info = Be64(r + 8);
+            const auto sourceIndex = static_cast<std::uint32_t>(r[10]);
+            const auto targetIndex = static_cast<std::uint32_t>(r[11]);
+            const auto type = Be32(r + 12);
             const auto addend = static_cast<std::int64_t>(Be64(r + 16));
-            const auto packedSegmentIndexes = static_cast<std::uint32_t>(info >> 32);
-            // r_sym contains the value/source segment in bits 8..30 and
-            // the patch/target segment in bits 0..7. Bit 31 is reserved.
-            const auto sourceIndex = (packedSegmentIndexes & 0x7FFFFF00U) >> 8;
-            const auto targetIndex = packedSegmentIndexes & 0xFFU;
-            const auto type = static_cast<std::uint32_t>(info);
             if (type == 0) continue;
             if (sourceIndex >= programSegmentBases.size() ||
                 targetIndex >= programSegmentBases.size() ||
