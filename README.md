@@ -104,6 +104,9 @@ GitHub Actions workflow: `.github/workflows/windows-ci.yml`. It builds Windows x
 
 - Added `src/rsx_method_state.h`, a graphics-API-independent mirror for validated RSX method writes. It provides bounded register reads/writes, per-register dirty tracking, a monotonically increasing state generation, reset, and a callback compatible with `CommandProcessor::SetMethodWriteHandler`. This creates an explicit FIFO-to-renderer state handoff, but does not define undocumented register semantics or implement surfaces, shaders, textures, rasterization, or a graphics backend. No build, tests, or commercial-game rendering are claimed.
 
+
+- Added `src/rsx_command_pipeline.h` to connect the incremental FIFO decoder directly to `MethodState`. The pipeline exposes validated method submissions, raw register reads, dirty flags, generation count, pending packet count, write count, and reset. This is an integrated command-to-state path only; it does not decode named RSX register semantics or render graphics. No build, tests, or commercial-game rendering are claimed.
+
 ## Validation policy
 A feature is considered implemented only when code exists; compiled only after a successful build; and tested only after a reproducible test has actually run. These statuses are tracked separately.
 
