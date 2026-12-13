@@ -39,6 +39,24 @@ public:
         return (dirty_[index / 64U] & (std::uint64_t(1) << (index % 64U))) != 0;
     }
 
+    // Consume a stable snapshot of dirty method indices. The caller can then
+    // read each current register value and acknowledge it with ClearDirty().
+    // Returning the required count lets renderers size work without allocation.
+    std::size_t CollectDirty(std::uint32_t* methods, std::size_t capacity) const noexcept {
+        std::size_t count = 0;
+        for (std::size_t word = 0; word < dirty_.size(); ++word) {
+            std::uint64_t bits = dirty_[word];
+            while (bits) {
+                const unsigned bit = static_cast<unsigned>(__builtin_ctzll(bits));
+                if (count < capacity && methods)
+                    methods[count] = static_cast<std::uint32_t>((word * 64U + bit) * 4U);
+                ++count;
+                bits &= bits - 1U;
+            }
+        }
+        return count;
+    }
+
     // Renderer acknowledges a method after consuming its latest value.
     bool ClearDirty(std::uint32_t method) noexcept {
         if ((method & 3U) != 0 || method >= kRegisterBytes)
