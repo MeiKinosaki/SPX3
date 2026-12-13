@@ -444,9 +444,16 @@ inline PrxLoadResult LoadPpuPrx(const std::filesystem::path& path,
                     return result;
                 }
                 if (symbol.section == 0) {
-                    const auto symbolOffset = static_cast<std::uint64_t>(symbolIndex) *
-                        (symbols.entrySize ? symbols.entrySize : 24);
-                    if (symbolOffset > symbols.size || 24 > symbols.size - symbolOffset) {
+                    const auto symbolStride = symbols.entrySize ? symbols.entrySize : 24;
+                    if (symbolIndex > UINT64_MAX / symbolStride) {
+                        rollback();
+                        result.status = PrxLoadStatus::InvalidElf;
+                        result.detail = "PRX undefined symbol index overflows its symbol table.";
+                        return result;
+                    }
+                    const auto symbolOffset = static_cast<std::uint64_t>(symbolIndex) * symbolStride;
+                    if (symbolOffset > symbols.size || 24 > symbols.size - symbolOffset ||
+                        !prx_detail::Range(symbols.offset + symbolOffset, 24, bytes.size())) {
                         rollback();
                         result.status = PrxLoadStatus::InvalidElf;
                         result.detail = "PRX undefined symbol entry exceeds its symbol table.";
