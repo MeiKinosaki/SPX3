@@ -47,7 +47,8 @@ public:
         for (std::size_t word = 0; word < dirty_.size(); ++word) {
             std::uint64_t bits = dirty_[word];
             while (bits) {
-                const unsigned bit = static_cast<unsigned>(__builtin_ctzll(bits));
+                unsigned bit = 0;
+                for (std::uint64_t probe = bits; (probe & 1U) == 0U; probe >>= 1U) ++bit;
                 if (count < capacity && methods)
                     methods[count] = static_cast<std::uint32_t>((word * 64U + bit) * 4U);
                 ++count;
