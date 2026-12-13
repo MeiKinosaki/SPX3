@@ -265,6 +265,21 @@ inline PrxLoadResult LoadPpuPrx(const std::filesystem::path& path,
         return result;
     }
     const std::uint64_t bias = static_cast<std::uint64_t>(allocationBase) - pageMinimum;
+    constexpr std::uint64_t kInvalidSegmentBase = UINT64_MAX;
+    std::vector<std::uint64_t> programSegmentBases(phnum, kInvalidSegmentBase);
+    for (std::uint16_t i = 0; i < phnum; ++i) {
+        const auto* p = bytes.data() + static_cast<std::size_t>(
+            phoff + static_cast<std::uint64_t>(i) * phentsize);
+        if (Be32(p) != 1) continue;
+        const auto virtualAddress = Be64(p + 16);
+        if (virtualAddress > UINT64_MAX - bias) {
+            addressSpace.Free(allocationBase);
+            result.status = PrxLoadStatus::InvalidElf;
+            result.detail = "PRX load segment base overflows after relocation.";
+            return result;
+        }
+        programSegmentBases[i] = virtualAddress + bias;
+    }
     if (maximum > UINT64_MAX - bias) {
         addressSpace.Free(allocationBase);
         result.status = PrxLoadStatus::AddressSpaceExhausted;
@@ -503,10 +518,74 @@ inline PrxLoadResult LoadPpuPrx(const std::filesystem::path& path,
             }
         }
     }
+    // PS3 PT_SCE_PPURELA records encode the source and destination
+    // program-header indexes in the high 32-bit r_info field rather than
+    // using an ELF symbol-table index.
+    constexpr std::uint32_t kPtScePpuRela = 0x700000A4;
+    for (std::uint16_t i = 0; i < phnum; ++i) {
+        const auto* p = bytes.data() + static_cast<std::size_t>(
+            phoff + static_cast<std::uint64_t>(i) * phentsize);
+        if (Be32(p) != kPtScePpuRela) continue;
+        const auto fileOffset = Be64(p + 8);
+        const auto fileSize = Be64(p + 32);
+        constexpr std::uint64_t kRelaEntrySize = 24;
+        if (fileSize % kRelaEntrySize ||
+            !prx_detail::Range(fileOffset, fileSize, bytes.size())) {
+            rollback();
+            result.status = PrxLoadStatus::InvalidElf;
+            result.detail = "PT_SCE_PPURELA segment has invalid bounds or entry size.";
+            return result;
+        }
+        for (std::uint64_t offset = 0; offset < fileSize; offset += kRelaEntrySize) {
+            const auto* r = bytes.data() + static_cast<std::size_t>(fileOffset + offset);
+            const auto targetOffset = Be64(r);
+            const auto info = Be64(r + 8);
+            const auto addend = static_cast<std::int64_t>(Be64(r + 16));
+            const auto packedSegmentIndexes = static_cast<std::uint32_t>(info >> 32);
+            const auto sourceIndex = (packedSegmentIndexes & 0x7FFFFF00U) >> 8;
+            const auto targetIndex = packedSegmentIndexes & 0xFFU;
+            const auto type = static_cast<std::uint32_t>(info);
+            if (type == 0) continue;
+            if (sourceIndex >= programSegmentBases.size() ||
+                targetIndex >= programSegmentBases.size() ||
+                programSegmentBases[sourceIndex] == kInvalidSegmentBase ||
+                programSegmentBases[targetIndex] == kInvalidSegmentBase) {
+                rollback();
+                result.status = PrxLoadStatus::InvalidRelocation;
+                result.detail = "PT_SCE_PPURELA references a non-loadable program segment.";
+                return result;
+            }
+            const auto sourceBase = programSegmentBases[sourceIndex];
+            const auto targetBase = programSegmentBases[targetIndex];
+            if (targetOffset > UINT64_MAX - targetBase) {
+                rollback();
+                result.status = PrxLoadStatus::InvalidRelocation;
+                result.detail = "PT_SCE_PPURELA target address overflows.";
+                return result;
+            }
+            const auto place = targetBase + targetOffset;
+            const auto relocationWidth = prx_detail::RelocationWidth(type);
+            if (!relocationWidth || place < allocationBase ||
+                place > moduleEnd || relocationWidth > moduleEnd - place ||
+                !addressSpace.IsMapped(place, relocationWidth, memory::Access::Write)) {
+                rollback();
+                result.status = PrxLoadStatus::InvalidRelocation;
+                result.detail = "PT_SCE_PPURELA target is unsupported or outside its module.";
+                return result;
+            }
+            if (!prx_detail::ApplyRelocation(addressSpace, place, type,
+                    sourceBase, addend, sourceBase)) {
+                rollback();
+                result.status = PrxLoadStatus::UnsupportedRelocation;
+                result.detail = "PT_SCE_PPURELA uses an unsupported relocation or out-of-range branch.";
+                return result;
+            }
+        }
+    }
     output = module;
     result.module = std::move(module);
     result.status = PrxLoadStatus::Loaded;
-    result.detail = "Unencrypted big-endian PPC64 ET_DYN/SCE-PPU-relocatable image mapped and supported SHT_RELA relocations applied. Imports still use the generic ELF name resolver; PS3 PRX NID tables, PT_SCE_PPURELA, and SELF authentication are not included.";
+    result.detail = "Unencrypted big-endian PPC64 ET_DYN/SCE-PPU-relocatable image mapped and supported SHT_RELA relocations applied. Imports still use the generic ELF name resolver; PS3 PRX NID tables, SELF authentication is not included.";
     return result;
 }
 
