@@ -116,6 +116,9 @@ GitHub Actions workflow: `.github/workflows/windows-ci.yml`. It builds Windows x
 
 - Fixed LV2 join-claim recovery in `src/lv2_runtime.h`: if writing the joined thread's return value into guest memory fails, the target's `joinerId` claim is cleared in immediate completion, wake-on-exit, and joiner-release paths. This prevents a failed guest-memory write from permanently blocking later join/detach attempts. Successful joins still reclaim the target stack only after publishing the result. No build or tests are claimed.
 
+
+- Corrected SPU MFC DMA tag accounting in `src/spu_interpreter.h`: command completion is now recorded independently of transfer success, preventing a failed GET/PUT from leaving a guest waiting forever on a tag; a separate failed-tag bitmask and accessor preserve fault visibility, and re-enqueuing a tag clears its previous failure state. This does not yet model hardware-accurate MFC error channels/interrupts or guarantee correct guest-visible error semantics. No build, tests, or game execution are claimed.
+
 ## Validation policy
 A feature is considered implemented only when code exists; compiled only after a successful build; and tested only after a reproducible test has actually run. These statuses are tracked separately.
 
