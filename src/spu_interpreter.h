@@ -59,6 +59,15 @@ public:
         std::uint32_t tag = 0;
         std::uint32_t opcode = 0;
     };
+
+    // Host-decoded list element. The guest descriptor byte layout is intentionally
+    // kept outside this API until its exact MFC list format is implemented.
+    struct DmaListElement {
+        std::uint32_t localStoreAddress = 0;
+        std::uint64_t effectiveAddress = 0;
+        std::uint32_t size = 0;
+        std::uint32_t opcode = 0;
+    };
     std::size_t PendingDmaCommands() const noexcept { return dmaQueue_.size(); }
     std::uint32_t CompletedDmaTags() const noexcept { return completedDmaTags_; }
     std::uint32_t DmaTagStatus() const noexcept { return dmaTagStatus_; }
@@ -70,6 +79,33 @@ public:
         const std::uint32_t selected = failedDmaTags_ & mask;
         failedDmaTags_ &= ~selected;
         return selected;
+    }
+
+    // Enqueue a complete list as one transaction: invalid elements, capacity
+    // exhaustion, or allocation failure leave the existing queue unchanged.
+    bool EnqueueDmaList(const std::vector<DmaListElement>& elements) noexcept {
+        if (elements.empty() || mfcTagId_ >= 32U ||
+            elements.size() > 16U - dmaQueue_.size()) return false;
+        for (const auto& element : elements) {
+            if ((element.opcode != kMfcGet && element.opcode != kMfcPut) ||
+                !AlignedDma(element.localStoreAddress, element.effectiveAddress,
+                            element.size)) return false;
+        }
+        try {
+            auto replacement = dmaQueue_;
+            for (const auto& element : elements) {
+                replacement.push_back(DmaCommand{element.localStoreAddress,
+                    element.effectiveAddress, element.size, mfcTagId_, element.opcode});
+            }
+            dmaQueue_.swap(replacement);
+        } catch (...) {
+            return false;
+        }
+        const std::uint32_t tagBit = (1U << mfcTagId_);
+        dmaTagStatus_ &= ~tagBit;
+        completedDmaTags_ &= ~tagBit;
+        failedDmaTags_ &= ~tagBit;
+        return true;
     }
 
     bool EnqueueDma(std::uint32_t opcode) noexcept {
