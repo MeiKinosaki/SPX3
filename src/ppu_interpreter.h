@@ -759,6 +759,19 @@ public:
                 state_.gpr[ra]=CountLeadingZeros32(v);
                 return StepResult::Executed;
             }
+            if (xo == 122U) { // popcntb: count set bits independently in each byte
+                const std::uint64_t source = state_.gpr[rt];
+                std::uint64_t result = 0;
+                for (unsigned byte = 0; byte < 8U; ++byte) {
+                    std::uint8_t value = static_cast<std::uint8_t>(source >> (byte * 8U));
+                    value = static_cast<std::uint8_t>(value - ((value >> 1U) & 0x55U));
+                    value = static_cast<std::uint8_t>((value & 0x33U) + ((value >> 2U) & 0x33U));
+                    value = static_cast<std::uint8_t>((value + (value >> 4U)) & 0x0FU);
+                    result |= std::uint64_t(value) << (byte * 8U);
+                }
+                state_.gpr[ra] = result;
+                return StepResult::Executed;
+            }
             if (xo == 58U) { // cntlzd
                 const std::uint64_t v=state_.gpr[rt];
                 state_.gpr[ra]=CountLeadingZeros64(v);
