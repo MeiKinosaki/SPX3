@@ -119,6 +119,9 @@ GitHub Actions workflow: `.github/workflows/windows-ci.yml`. It builds Windows x
 
 - Corrected SPU MFC DMA tag accounting in `src/spu_interpreter.h`: command completion is now recorded independently of transfer success, preventing a failed GET/PUT from leaving a guest waiting forever on a tag; a separate failed-tag bitmask and accessor preserve fault visibility, and re-enqueuing a tag clears its previous failure state. This does not yet model hardware-accurate MFC error channels/interrupts or guarantee correct guest-visible error semantics. No build, tests, or game execution are claimed.
 
+
+- Tightened SPU MFC DMA command handling in `src/spu_interpreter.h`: `EnqueueDma` now rejects opcodes other than the currently implemented GET and PUT instead of accepting commands that would later be reported as generic transfer faults. Added `TakeFailedDmaTags(mask)` to atomically retrieve and clear selected diagnostic failure bits. Completion remains separately tracked from transfer success. This is limited to the current DMA subset and is not a claim of complete MFC opcode or error-channel support. No build or tests are claimed.
+
 ## Validation policy
 A feature is considered implemented only when code exists; compiled only after a successful build; and tested only after a reproducible test has actually run. These statuses are tracked separately.
 
