@@ -15,6 +15,15 @@ public:
     static constexpr std::size_t kMaximumPacketWords = 2048;
     enum class Result { Complete, TruncatedPacket, InvalidMethod, RegisterOverflow };
 
+    using MethodWriteHandler = void (*)(std::uint32_t method, std::uint32_t value, void* context) noexcept;
+
+    // Allows the RSX frontend to observe decoded method writes without coupling
+    // this FIFO parser to a graphics API or allocating per packet.
+    void SetMethodWriteHandler(MethodWriteHandler handler, void* context = nullptr) noexcept {
+        writeHandler_ = handler;
+        writeContext_ = context;
+    }
+
     Result Submit(const std::vector<std::uint32_t>& words) noexcept {
         std::size_t cursor = 0;
         while (cursor < words.size() || pendingCount_ != 0) {
@@ -77,7 +86,10 @@ private:
         // Validate the whole packet before committing any register writes.
         for (std::size_t i = 0; i < count; ++i) {
             const std::size_t target = first + (nonIncrement ? 0U : i);
-            registers_[target] = packet[i + 1U];
+            const std::uint32_t value = packet[i + 1U];
+            registers_[target] = value;
+            if (writeHandler_)
+                writeHandler_(static_cast<std::uint32_t>(target * 4U), value, writeContext_);
         }
         writes_ += count;
         return Result::Complete;
@@ -88,6 +100,8 @@ private:
     std::size_t pendingCount_ = 0;
     std::size_t pendingExpected_ = 0;
     std::uint64_t writes_ = 0;
+    MethodWriteHandler writeHandler_ = nullptr;
+    void* writeContext_ = nullptr;
 };
 
 } // namespace spx3::rsx
