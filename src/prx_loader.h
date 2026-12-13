@@ -444,12 +444,31 @@ inline PrxLoadResult LoadPpuPrx(const std::filesystem::path& path,
                     return result;
                 }
                 if (symbol.section == 0) {
-                    std::string symbolName;
-                    if (!prx_detail::ReadString(bytes, strings, symbol.name, symbolName) ||
-                        !resolveImport || !resolveImport(symbolName, symbolValue)) {
+                    const auto symbolOffset = static_cast<std::uint64_t>(symbolIndex) *
+                        (symbols.entrySize ? symbols.entrySize : 24);
+                    if (symbolOffset > symbols.size || 24 > symbols.size - symbolOffset) {
                         rollback();
-                        result.status = PrxLoadStatus::UnresolvedImport;
-                        result.detail = "PRX contains an unresolved external import.";
+                        result.status = PrxLoadStatus::InvalidElf;
+                        result.detail = "PRX undefined symbol entry exceeds its symbol table.";
+                        return result;
+                    }
+                    const auto* rawSymbol = bytes.data() + static_cast<std::size_t>(
+                        symbols.offset + symbolOffset);
+                    const auto binding = static_cast<std::uint8_t>(rawSymbol[4] >> 4);
+                    std::string symbolName;
+                    const bool hasName = prx_detail::ReadString(
+                        bytes, strings, symbol.name, symbolName);
+                    const bool resolved = hasName && !symbolName.empty() &&
+                        resolveImport && resolveImport(symbolName, symbolValue);
+                    // ELF weak undefined references are permitted to remain
+                    // unresolved and evaluate to zero; strong references fail.
+                    if (!resolved && binding != 2) {
+                        rollback();
+                        result.status = hasName ? PrxLoadStatus::UnresolvedImport :
+                            PrxLoadStatus::InvalidElf;
+                        result.detail = hasName
+                            ? "PRX contains an unresolved strong external import."
+                            : "PRX undefined symbol name is outside its string table.";
                         return result;
                     }
                 } else if (symbol.section == 0xFFF1U) {
