@@ -705,6 +705,35 @@ public:
                 if (op & 1U) SetCrField(0, result, 0, true);
                 return StepResult::Executed;
             }
+            // Core register-register integer arithmetic and logical operations.
+            // The Rc bit is handled uniformly through the existing CR0 helper.
+            if (xo == 266U || xo == 40U) { // add / subf
+                const std::uint64_t lhs = xo == 266U ? state_.gpr[ra] : state_.gpr[rb];
+                const std::uint64_t rhs = xo == 266U ? state_.gpr[rb] : state_.gpr[ra];
+                const std::uint64_t value = xo == 266U ? lhs + rhs : lhs - rhs;
+                state_.gpr[rt] = value;
+                if (op & 1U) SetCrField(0, value, 0, true);
+                return StepResult::Executed;
+            }
+            if (xo == 28U || xo == 60U || xo == 444U || xo == 316U ||
+                xo == 124U || xo == 476U || xo == 284U) {
+                const std::uint64_t a = state_.gpr[rt];
+                const std::uint64_t b = state_.gpr[rb];
+                std::uint64_t value = 0;
+                switch (xo) {
+                case 28U: value = a & b; break;                 // and
+                case 60U: value = a & ~b; break;                // andc
+                case 444U: value = a | b; break;                // or
+                case 316U: value = a ^ b; break;                // xor
+                case 124U: value = ~(a | b); break;             // nor
+                case 476U: value = ~(a & b); break;             // nand
+                case 284U: value = ~(a ^ b); break;             // eqv
+                default: return StepResult::InvalidInstruction;
+                }
+                state_.gpr[ra] = value;
+                if (op & 1U) SetCrField(0, value, 0, true);
+                return StepResult::Executed;
+            }
             if (xo == 26U) { // cntlzw
                 const std::uint32_t v=static_cast<std::uint32_t>(state_.gpr[rt]);
                 state_.gpr[ra]=CountLeadingZeros32(v);
