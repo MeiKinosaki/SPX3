@@ -182,13 +182,20 @@ public:
             } else if (command.opcode == kMfcPut) {
                 success = DmaPut(command.localStoreAddress, command.effectiveAddress, command.size);
             }
-            // A failed transfer is still a completed command. Keep completion
-            // and failure separate so a guest waiting on the tag cannot stall forever.
-            completedDmaTags_ |= (1U << command.tag);
-            dmaTagStatus_ |= (1U << command.tag);
+            // Record failures per command, but complete a tag only after every
+            // queued command carrying that tag has finished. List DMA expands to
+            // several commands sharing one tag, so completing each element here
+            // would expose a premature tag completion to the guest.
             if (!success) {
                 ++dmaFaultCount_;
                 failedDmaTags_ |= (1U << command.tag);
+            }
+            const bool tagStillPending = std::any_of(
+                dmaQueue_.begin(), dmaQueue_.end(),
+                [&](const DmaCommand& pending) { return pending.tag == command.tag; });
+            if (!tagStillPending) {
+                completedDmaTags_ |= (1U << command.tag);
+                dmaTagStatus_ |= (1U << command.tag);
             }
             ++processed;
         }
