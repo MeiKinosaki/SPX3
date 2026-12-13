@@ -556,16 +556,19 @@ inline PrxLoadResult LoadPpuPrx(const std::filesystem::path& path,
             const auto type = Be32(r + 12);
             const auto addend = static_cast<std::int64_t>(Be64(r + 16));
             if (type == 0) continue;
-            if (sourceIndex >= programSegmentBases.size() ||
+            if ((sourceIndex != 0xFFU &&
+                 (sourceIndex >= programSegmentBases.size() ||
+                  programSegmentBases[sourceIndex] == kInvalidSegmentBase)) ||
                 targetIndex >= programSegmentBases.size() ||
-                programSegmentBases[sourceIndex] == kInvalidSegmentBase ||
                 programSegmentBases[targetIndex] == kInvalidSegmentBase) {
                 rollback();
                 result.status = PrxLoadStatus::InvalidRelocation;
-                result.detail = "PS3 PPURELA references a non-loadable program segment.";
+                result.detail = "PS3 PPURELA references an invalid value or target segment.";
                 return result;
             }
-            const auto sourceBase = programSegmentBases[sourceIndex];
+            // PS3 uses 0xFF to indicate an absolute value base of zero.
+            const auto sourceBase = sourceIndex == 0xFFU
+                ? 0ULL : programSegmentBases[sourceIndex];
             const auto targetBase = programSegmentBases[targetIndex];
             if (targetOffset > UINT64_MAX - targetBase) {
                 rollback();
