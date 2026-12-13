@@ -125,6 +125,9 @@ GitHub Actions workflow: `.github/workflows/windows-ci.yml`. It builds Windows x
 
 - Enforced a 16 KiB maximum transfer size per MFC DMA command in `src/spu_interpreter.h`, through the shared `AlignedDma` validation used by direct GET/PUT and queued commands. Existing 16-byte size/address alignment and Local Store bounds checks remain in force. Larger transfers must be split into multiple commands. This is a transfer-boundary correction, not complete MFC/list-DMA support. No build or tests are claimed.
 
+
+- Added an initial host-side List DMA enqueue API to `src/spu_interpreter.h`. `DmaListElement` describes each validated transfer, and `EnqueueDmaList` checks the whole list (GET/PUT opcode, 16 KiB per-element limit, 16-byte alignment, Local Store bounds, queue capacity) before atomically replacing the queue. A failed validation/allocation leaves the existing queue unchanged; accepted elements share the selected MFC tag. This is not yet guest-memory descriptor decoding or full hardware-accurate List DMA semantics. No build or tests are claimed.
+
 ## Validation policy
 A feature is considered implemented only when code exists; compiled only after a successful build; and tested only after a reproducible test has actually run. These statuses are tracked separately.
 
