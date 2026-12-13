@@ -507,6 +507,7 @@ private:
             return true;
         }
         const bool written = memory_.Write64(output, target->second->info.returnValue);
+        if (!written) target->second->joinerId = 0;
         if (written && target->second->info.stackBase) {
             memory_.Free(target->second->info.stackBase);
             target->second->info.stackBase = 0;
@@ -586,6 +587,7 @@ private:
                     const bool written = memory_.Write64(
                         thread.cpu->state().gpr[4], target->second->info.returnValue);
                     thread.cpu->state().gpr[3] = written ? 0 : kernel::kCellEinval;
+                    if (!written) target->second->joinerId = 0;
                     if (written && target->second->info.stackBase) {
                         memory_.Free(target->second->info.stackBase);
                         target->second->info.stackBase = 0;
@@ -609,6 +611,7 @@ private:
                 const bool written = memory_.Write64(
                     thread.cpu->state().gpr[4], target->second->info.returnValue);
                 thread.cpu->state().gpr[3] = written ? 0 : kernel::kCellEinval;
+                if (!written) target->second->joinerId = 0;
                 if (written && target->second->info.stackBase) {
                     memory_.Free(target->second->info.stackBase);
                     target->second->info.stackBase = 0;
