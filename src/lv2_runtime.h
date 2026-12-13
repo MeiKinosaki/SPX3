@@ -229,6 +229,7 @@ private:
         bool blockRequested = false;
         std::uint64_t exitValue = 0;
         std::uint64_t joinTarget = 0;
+        std::uint64_t joinerId = 0;
     };
 
     static bool DispatchSyscall(ppu::State& state, void* opaque) noexcept {
@@ -494,23 +495,30 @@ private:
         auto target = threads_.find(targetId);
         auto caller = threads_.find(callerId);
         if (target == threads_.end() || caller == threads_.end() || targetId == callerId ||
+            target->second->detached || target->second->joinerId != 0 ||
             !memory_.IsMapped(output, 8, memory::Access::Write)) {
             state.gpr[3] = kernel::kCellEinval; return true;
         }
-        if (target->second->info.status != ThreadStatus::Exited &&
-            target->second->info.status != ThreadStatus::Detached) {
+        target->second->joinerId = callerId;
+        if (target->second->info.status != ThreadStatus::Exited) {
             caller->second->blockRequested = true;
             caller->second->joinTarget = targetId;
             state.halted = true;
             return true;
         }
-        state.gpr[3] = memory_.Write64(output, target->second->info.returnValue)
-            ? 0 : kernel::kCellEinval;
+        const bool written = memory_.Write64(output, target->second->info.returnValue);
+        if (written && target->second->info.stackBase) {
+            memory_.Free(target->second->info.stackBase);
+            target->second->info.stackBase = 0;
+            target->second->info.stackSize = 0;
+        }
+        state.gpr[3] = written ? 0 : kernel::kCellEinval;
         return true;
     }
     bool ThreadDetach(ppu::State& state) noexcept {
         auto it = threads_.find(state.gpr[3]);
-        if (it == threads_.end() || it->first == mainThreadId_) {
+        if (it == threads_.end() || it->first == mainThreadId_ ||
+            it->second->joinerId != 0) {
             state.gpr[3] = kernel::kCellEinval; return true;
         }
         it->second->detached = true;
@@ -575,8 +583,14 @@ private:
                 if (target != threads_.end() &&
                     (target->second->info.status == ThreadStatus::Exited ||
                      target->second->info.status == ThreadStatus::Detached)) {
-                    thread.cpu->state().gpr[3] = memory_.Write64(
-                        thread.cpu->state().gpr[4], target->second->info.returnValue) ? 0 : kernel::kCellEinval;
+                    const bool written = memory_.Write64(
+                        thread.cpu->state().gpr[4], target->second->info.returnValue);
+                    thread.cpu->state().gpr[3] = written ? 0 : kernel::kCellEinval;
+                    if (written && target->second->info.stackBase) {
+                        memory_.Free(target->second->info.stackBase);
+                        target->second->info.stackBase = 0;
+                        target->second->info.stackSize = 0;
+                    }
                     thread.cpu->state().halted = false;
                     thread.joinTarget = 0;
                     thread.info.status = ThreadStatus::Ready;
@@ -592,8 +606,14 @@ private:
             if (thread.info.status != ThreadStatus::Sleeping || thread.joinTarget != targetId) continue;
             const auto target = threads_.find(targetId);
             if (target != threads_.end()) {
-                thread.cpu->state().gpr[3] = memory_.Write64(
-                    thread.cpu->state().gpr[4], target->second->info.returnValue) ? 0 : kernel::kCellEinval;
+                const bool written = memory_.Write64(
+                    thread.cpu->state().gpr[4], target->second->info.returnValue);
+                thread.cpu->state().gpr[3] = written ? 0 : kernel::kCellEinval;
+                if (written && target->second->info.stackBase) {
+                    memory_.Free(target->second->info.stackBase);
+                    target->second->info.stackBase = 0;
+                    target->second->info.stackSize = 0;
+                }
             }
             thread.cpu->state().halted = false;
             thread.joinTarget = 0;
