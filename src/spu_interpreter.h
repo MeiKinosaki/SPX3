@@ -63,6 +63,8 @@ public:
     std::uint32_t CompletedDmaTags() const noexcept { return completedDmaTags_; }
     std::uint32_t DmaTagStatus() const noexcept { return dmaTagStatus_; }
     std::uint32_t DmaFaultCount() const noexcept { return dmaFaultCount_; }
+    // Bit mask of tags whose most recently enqueued command completed with an error.
+    std::uint32_t FailedDmaTags() const noexcept { return failedDmaTags_; }
 
     bool EnqueueDma(std::uint32_t opcode) noexcept {
         if (dmaQueue_.size() >= 16U || mfcSize_ == 0 || mfcTagId_ >= 32U) return false;
@@ -73,6 +75,7 @@ public:
         try { dmaQueue_.push_back(command); } catch (...) { return false; }
         dmaTagStatus_ &= ~(1U << command.tag);
         completedDmaTags_ &= ~(1U << command.tag);
+        failedDmaTags_ &= ~(1U << command.tag);
         return true;
     }
 
@@ -88,12 +91,13 @@ public:
             } else if (command.opcode == kMfcPut) {
                 success = DmaPut(command.localStoreAddress, command.effectiveAddress, command.size);
             }
-            if (success) {
-                completedDmaTags_ |= (1U << command.tag);
-                dmaTagStatus_ |= (1U << command.tag);
-            } else {
+            // A failed transfer is still a completed command. Keep completion
+            // and failure separate so a guest waiting on the tag cannot stall forever.
+            completedDmaTags_ |= (1U << command.tag);
+            dmaTagStatus_ |= (1U << command.tag);
+            if (!success) {
                 ++dmaFaultCount_;
-                dmaTagStatus_ |= (1U << command.tag);
+                failedDmaTags_ |= (1U << command.tag);
             }
             ++processed;
         }
@@ -434,6 +438,7 @@ private:
     std::uint32_t mfcTagId_ = 0, mfcTagMask_ = 0, dmaTagStatus_ = 0, completedDmaTags_ = 0;
     std::uint32_t mfcTagUpdateMode_ = kMfcTagUpdateImmediate;
     std::uint32_t dmaFaultCount_ = 0;
+    std::uint32_t failedDmaTags_ = 0;
     bool stopped_ = false;
     bool halted_ = false;
     std::uint32_t stopCode_ = 0;
