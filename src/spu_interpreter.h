@@ -430,8 +430,11 @@ private:
         }
         state_.set_reg(target,out);
     }
+    // One MFC DMA command transfers at most 16 KiB. Larger guest
+    // transfers must be split into multiple commands by the caller.
+    static constexpr std::size_t kMaxDmaTransferSize = 16U * 1024U;
     static bool AlignedDma(std::uint32_t ls, std::uint64_t ea, std::size_t size) noexcept {
-        return size != 0 && size <= kLocalStoreSize && (size & 15U) == 0 &&
+        return size != 0 && size <= kMaxDmaTransferSize && (size & 15U) == 0 &&
             (ls & 15U) == 0 && (ea & 15U) == 0 &&
             ls <= kLocalStoreSize && size <= kLocalStoreSize - ls;
     }
