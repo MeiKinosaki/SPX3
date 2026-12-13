@@ -98,6 +98,9 @@ GitHub Actions workflow: `.github/workflows/windows-ci.yml`. It builds Windows x
 - Firmware/system software interfaces
 - Game compatibility and diagnostics
 
+
+- Added an optional zero-allocation RSX method-write observer to `src/rsx_command_processor.h`. Consumers can receive each validated method/value pair with the byte offset of the target register, enabling a later RSX state translator to subscribe without coupling FIFO decoding to a graphics API. The callback is invoked synchronously after each register is committed; this remains an observation hook only, not an RSX renderer, shader/texture pipeline, or backend. No build, tests, or commercial-game rendering are claimed.
+
 ## Validation policy
 A feature is considered implemented only when code exists; compiled only after a successful build; and tested only after a reproducible test has actually run. These statuses are tracked separately.
 
