@@ -178,12 +178,16 @@ inline PrxLoadResult LoadPpuPrx(const std::filesystem::path& path,
         result.detail = "PRX file read was incomplete.";
         return result;
     }
+    const auto elfType = bytes.size() >= 18 ? Be16(bytes.data() + 16) : 0;
+    constexpr std::uint16_t kElfTypeDyn = 3;
+    constexpr std::uint16_t kElfTypeScePpuRelExec = 0xFFA4;
     if (bytes.size() < 64 || bytes[0] != 0x7f || bytes[1] != 'E' ||
         bytes[2] != 'L' || bytes[3] != 'F' || bytes[4] != 2 ||
-        bytes[5] != 2 || Be16(bytes.data() + 16) != 3 ||
+        bytes[5] != 2 ||
+        (elfType != kElfTypeDyn && elfType != kElfTypeScePpuRelExec) ||
         Be16(bytes.data() + 18) != 21 || Be32(bytes.data() + 20) != 1) {
         result.status = PrxLoadStatus::InvalidElf;
-        result.detail = "Module is not an unencrypted big-endian PPC64 ET_DYN ELF.";
+        result.detail = "Module is not an unencrypted big-endian PPC64 ET_DYN or SCE PPU relocatable ELF.";
         return result;
     }
     const auto phoff = Be64(bytes.data() + 32);
@@ -502,7 +506,7 @@ inline PrxLoadResult LoadPpuPrx(const std::filesystem::path& path,
     output = module;
     result.module = std::move(module);
     result.status = PrxLoadStatus::Loaded;
-    result.detail = "Unencrypted PPC64 ET_DYN image mapped and supported RELA relocations applied. Imports require an LV2 export resolver; SELF authentication and PRX metadata processing are not included.";
+    result.detail = "Unencrypted big-endian PPC64 ET_DYN/SCE-PPU-relocatable image mapped and supported SHT_RELA relocations applied. Imports still use the generic ELF name resolver; PS3 PRX NID tables, PT_SCE_PPURELA, and SELF authentication are not included.";
     return result;
 }
 
