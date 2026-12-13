@@ -113,6 +113,9 @@ GitHub Actions workflow: `.github/workflows/windows-ci.yml`. It builds Windows x
 
 - Refined LV2 PPU thread join ownership in `src/lv2_runtime.h`: a joinable thread now records a single joining thread, detached/already-claimed targets are rejected, detach is refused after a join claim, and the target stack is reclaimed after a successful join result is written to guest memory. Immediate and awakened join paths use the same successful-write reclamation rule. This is a lifecycle improvement only; syscall ABI compatibility and race-free behavior still require validation. No build or tests are claimed.
 
+
+- Fixed LV2 join-claim recovery in `src/lv2_runtime.h`: if writing the joined thread's return value into guest memory fails, the target's `joinerId` claim is cleared in immediate completion, wake-on-exit, and joiner-release paths. This prevents a failed guest-memory write from permanently blocking later join/detach attempts. Successful joins still reclaim the target stack only after publishing the result. No build or tests are claimed.
+
 ## Validation policy
 A feature is considered implemented only when code exists; compiled only after a successful build; and tested only after a reproducible test has actually run. These statuses are tracked separately.
 
