@@ -94,6 +94,23 @@ public:
         return true;
     }
 
+    // Acknowledge a batch only when every supplied method offset is valid.
+    // Validation is completed before any dirty bit is cleared, avoiding a
+    // partially acknowledged batch when a caller passes malformed input.
+    bool ClearDirtyBatch(const std::uint32_t* methods, std::size_t count) noexcept {
+        if (count != 0 && !methods)
+            return false;
+        for (std::size_t i = 0; i < count; ++i) {
+            if ((methods[i] & 3U) != 0 || methods[i] >= kRegisterBytes)
+                return false;
+        }
+        for (std::size_t i = 0; i < count; ++i) {
+            const std::size_t index = methods[i] / 4U;
+            dirty_[index / 64U] &= ~(std::uint64_t(1) << (index % 64U));
+        }
+        return true;
+    }
+
     const std::array<std::uint32_t, kRegisterCount>& Registers() const noexcept {
         return registers_;
     }
