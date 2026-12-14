@@ -144,6 +144,8 @@ GitHub Actions workflow: `.github/workflows/windows-ci.yml`. It builds Windows x
 
 - Added transactional batch acknowledgement for RSX dirty methods in `src/rsx_method_state.h` and exposed it through `src/rsx_command_pipeline.h`. `ClearDirtyBatch()` validates the complete caller-provided method list before clearing any dirty bit, so an invalid or misaligned offset cannot leave a partially acknowledged batch. This completes a safer producer/consumer handoff primitive for the current raw method-state mirror; it does not add semantic RSX method decoding, GPU command execution, or thread synchronization. No build, tests, or rendering are claimed.
 
+- Hardened `src/rsx_command_processor.h` so the method-packet parser explicitly rejects FIFO control packets (including jump/call/return-family headers marked by bit 31) with `UnsupportedPacketType`, rather than interpreting their payload as register writes. The same guard is applied at packet commit. This is defensive protocol handling only; jump/call/return execution remains unsupported. No build, tests, or rendering are claimed.
+
 ## Validation policy
 A feature is considered implemented only when code exists; compiled only after a successful build; and tested only after a reproducible test has actually run. These statuses are tracked separately.
 
