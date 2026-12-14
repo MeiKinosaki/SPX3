@@ -39,6 +39,11 @@ public:
         return state_.CollectDirty(methods, capacity);
     }
 
+    std::size_t CollectDirtyWrites(MethodState::DirtyMethod* writes,
+                                   std::size_t capacity) const noexcept {
+        return state_.CollectDirtyWrites(writes, capacity);
+    }
+
     std::uint64_t Generation() const noexcept {
         return state_.Generation();
     }
