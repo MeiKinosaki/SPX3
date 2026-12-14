@@ -151,3 +151,8 @@ A feature is considered implemented only when code exists; compiled only after a
 
 ## License
 GPL-3.0. See [LICENSE](LICENSE).
+
+
+### RSX FIFO control-flow packet handling
+
+The incremental FIFO method decoder now rejects headers with bit 31 set as `UnsupportedPacketType` before treating their payload as method writes. This explicitly prevents unsupported FIFO control-flow packets (including jump/call-style headers) from being committed to the method-register mirror. Control-flow execution is not implemented by this change; the decoder reports the unsupported packet and stops processing that submission.
