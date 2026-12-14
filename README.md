@@ -138,6 +138,8 @@ GitHub Actions workflow: `.github/workflows/windows-ci.yml`. It builds Windows x
 
 - Extended the PPU integer instruction subset in `src/ppu_interpreter.h` with `popcntw` (independent population counts for each 32-bit half of a GPR) and `popcntd` (population count across the full 64-bit GPR). Together with the previously added `popcntb`, this covers the three PPC64 population-count granularities in this decoder path. The RSX dirty-method enumeration API remains available through `CommandPipeline`; neither change supplies VMX execution, RSX method semantics, a renderer, or hardware timing. No build, tests, or commercial-game boot are claimed.
 
+- Improved LV2 scheduler observability in `src/lv2_runtime.h`: `RunSummary` now distinguishes immediately runnable threads from sleeping/blocked threads, and separately counts threads yielded during the timeslice and threads terminated after an execution fault. This corrects the meaning of the runnable count (sleeping threads are no longer included) and exposes scheduler outcomes to diagnostics without changing the guest syscall ABI or claiming priority-preemptive/firmware-accurate scheduling. No build, tests, or game boot are claimed.
+
 ## Validation policy
 A feature is considered implemented only when code exists; compiled only after a successful build; and tested only after a reproducible test has actually run. These statuses are tracked separately.
 
