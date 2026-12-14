@@ -772,6 +772,32 @@ public:
                 state_.gpr[ra] = result;
                 return StepResult::Executed;
             }
+            if (xo == 378U) { // popcntw: count set bits independently in each word
+                const std::uint64_t source = state_.gpr[rt];
+                std::uint64_t result = 0;
+                for (unsigned word = 0; word < 2U; ++word) {
+                    std::uint32_t value = static_cast<std::uint32_t>(source >> (word * 32U));
+                    value = value - ((value >> 1U) & 0x55555555U);
+                    value = (value & 0x33333333U) + ((value >> 2U) & 0x33333333U);
+                    value = (value + (value >> 4U)) & 0x0F0F0F0FU;
+                    value = value + (value >> 8U);
+                    value = value + (value >> 16U);
+                    result |= std::uint64_t(value & 0x3FU) << (word * 32U);
+                }
+                state_.gpr[ra] = result;
+                return StepResult::Executed;
+            }
+            if (xo == 506U) { // popcntd: count all set bits in the doubleword
+                std::uint64_t value = state_.gpr[rt];
+                value = value - ((value >> 1U) & 0x5555555555555555ULL);
+                value = (value & 0x3333333333333333ULL) + ((value >> 2U) & 0x3333333333333333ULL);
+                value = (value + (value >> 4U)) & 0x0F0F0F0F0F0F0F0FULL;
+                value = value + (value >> 8U);
+                value = value + (value >> 16U);
+                value = value + (value >> 32U);
+                state_.gpr[ra] = value & 0x7FU;
+                return StepResult::Executed;
+            }
             if (xo == 58U) { // cntlzd
                 const std::uint64_t v=state_.gpr[rt];
                 state_.gpr[ra]=CountLeadingZeros64(v);
