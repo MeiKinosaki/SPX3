@@ -35,6 +35,10 @@ public:
         return state_.ClearDirty(method);
     }
 
+    bool ClearDirtyBatch(const std::uint32_t* methods, std::size_t count) noexcept {
+        return state_.ClearDirtyBatch(methods, count);
+    }
+
     std::size_t CollectDirty(std::uint32_t* methods, std::size_t capacity) const noexcept {
         return state_.CollectDirty(methods, capacity);
     }
