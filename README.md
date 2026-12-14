@@ -140,6 +140,8 @@ GitHub Actions workflow: `.github/workflows/windows-ci.yml`. It builds Windows x
 
 - Improved LV2 scheduler observability in `src/lv2_runtime.h`: `RunSummary` now distinguishes immediately runnable threads from sleeping/blocked threads, and separately counts threads yielded during the timeslice and threads terminated after an execution fault. This corrects the meaning of the runnable count (sleeping threads are no longer included) and exposes scheduler outcomes to diagnostics without changing the guest syscall ABI or claiming priority-preemptive/firmware-accurate scheduling. No build, tests, or game boot are claimed.
 
+- Extended the RSX state handoff in `src/rsx_method_state.h` with bounded `CollectDirtyWrites()`, which copies each dirty method offset together with its current raw value into caller-owned storage; it reports the total pending count when the supplied capacity is smaller and leaves acknowledgement to the consumer. Exposed the snapshot through `CommandPipeline` in `src/rsx_command_pipeline.h`. This avoids a separate read call per dirty register and gives a renderer a more direct state-transfer interface, but it is not a semantic RSX register decoder or a renderer, and it does not claim thread-safe concurrent snapshots. No build, tests, or game rendering are claimed.
+
 ## Validation policy
 A feature is considered implemented only when code exists; compiled only after a successful build; and tested only after a reproducible test has actually run. These statuses are tracked separately.
 
