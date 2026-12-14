@@ -81,8 +81,14 @@ public:
     struct RunSummary {
         std::uint64_t instructions = 0;
         std::uint64_t threadSwitches = 0;
+        // runnableThreads counts Ready/Running threads only. Sleeping threads
+        // are reported separately so callers do not mistake blocked work for
+        // immediately schedulable work.
         std::uint64_t runnableThreads = 0;
+        std::uint64_t sleepingThreads = 0;
         std::uint64_t exitedThreads = 0;
+        std::uint64_t faultedThreads = 0;
+        std::uint64_t yieldedThreads = 0;
         std::uint64_t spuInstructions = 0;
         std::uint32_t spuUnitsScheduled = 0;
         std::uint32_t spuFaultedUnits = 0;
@@ -136,9 +142,11 @@ public:
                 thread.cpu->state().halted = false;
                 thread.info.status = ThreadStatus::Ready;
                 thread.yieldRequested = false;
+                ++summary.yieldedThreads;
             } else if (result.stopReason == ppu::StepResult::InvalidInstruction ||
                        result.stopReason == ppu::StepResult::MemoryFault ||
                        result.stopReason == ppu::StepResult::Exception) {
+                ++summary.faultedThreads;
                 thread.info.status = thread.detached ? ThreadStatus::Detached : ThreadStatus::Exited;
                 thread.info.returnValue = kernel::kCellEnosys;
                 if (thread.detached && thread.info.stackBase) {
@@ -156,9 +164,10 @@ public:
         currentThreadId_ = 0;
         for (const auto& item : threads_) {
             if (item.second->info.status == ThreadStatus::Ready ||
-                item.second->info.status == ThreadStatus::Running ||
-                item.second->info.status == ThreadStatus::Sleeping)
+                item.second->info.status == ThreadStatus::Running)
                 ++summary.runnableThreads;
+            else if (item.second->info.status == ThreadStatus::Sleeping)
+                ++summary.sleepingThreads;
             if (item.second->info.status == ThreadStatus::Exited ||
                 item.second->info.status == ThreadStatus::Detached)
                 ++summary.exitedThreads;
