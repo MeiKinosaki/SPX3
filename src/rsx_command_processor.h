@@ -13,7 +13,7 @@ public:
     static constexpr std::size_t kRegisterBytes = 0x2000;
     static constexpr std::size_t kRegisterCount = kRegisterBytes / 4;
     static constexpr std::size_t kMaximumPacketWords = 2048;
-    enum class Result { Complete, TruncatedPacket, InvalidMethod, RegisterOverflow };
+    enum class Result { Complete, TruncatedPacket, InvalidMethod, RegisterOverflow, UnsupportedPacketType };
 
     using MethodWriteHandler = void (*)(std::uint32_t method, std::uint32_t value, void* context) noexcept;
 
@@ -29,6 +29,10 @@ public:
         while (cursor < words.size() || pendingCount_ != 0) {
             if (pendingCount_ == 0) {
                 const std::uint32_t header = words[cursor++];
+                // Bit 31 selects a FIFO control-flow packet (jump/call), not a
+                // method-write packet. Do not decode its payload as registers.
+                if ((header & 0x80000000U) != 0)
+                    return Result::UnsupportedPacketType;
                 const std::size_t count = (header >> 18U) & 0x7ffU;
                 if (count == 0) return Result::InvalidMethod;
                 pending_[0] = header;
@@ -73,6 +77,8 @@ private:
     Result ApplyPacket(const std::uint32_t* packet, std::size_t packetWords) noexcept {
         if (!packet || packetWords < 2) return Result::InvalidMethod;
         const std::uint32_t header = packet[0];
+        if ((header & 0x80000000U) != 0)
+            return Result::UnsupportedPacketType;
         const std::uint32_t method = header & 0x1ffcU;
         const std::size_t count = (header >> 18U) & 0x7ffU;
         const bool nonIncrement = (header & 0x40000000U) != 0;
