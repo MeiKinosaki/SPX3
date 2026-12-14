@@ -142,6 +142,8 @@ GitHub Actions workflow: `.github/workflows/windows-ci.yml`. It builds Windows x
 
 - Extended the RSX state handoff in `src/rsx_method_state.h` with bounded `CollectDirtyWrites()`, which copies each dirty method offset together with its current raw value into caller-owned storage; it reports the total pending count when the supplied capacity is smaller and leaves acknowledgement to the consumer. Exposed the snapshot through `CommandPipeline` in `src/rsx_command_pipeline.h`. This avoids a separate read call per dirty register and gives a renderer a more direct state-transfer interface, but it is not a semantic RSX register decoder or a renderer, and it does not claim thread-safe concurrent snapshots. No build, tests, or game rendering are claimed.
 
+- Added transactional batch acknowledgement for RSX dirty methods in `src/rsx_method_state.h` and exposed it through `src/rsx_command_pipeline.h`. `ClearDirtyBatch()` validates the complete caller-provided method list before clearing any dirty bit, so an invalid or misaligned offset cannot leave a partially acknowledged batch. This completes a safer producer/consumer handoff primitive for the current raw method-state mirror; it does not add semantic RSX method decoding, GPU command execution, or thread synchronization. No build, tests, or rendering are claimed.
+
 ## Validation policy
 A feature is considered implemented only when code exists; compiled only after a successful build; and tested only after a reproducible test has actually run. These statuses are tracked separately.
 
