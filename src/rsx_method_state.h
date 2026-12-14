@@ -14,6 +14,11 @@ public:
     static constexpr std::size_t kRegisterCount = kRegisterBytes / 4;
     static constexpr std::size_t kDirtyWordCount = (kRegisterCount + 63) / 64;
 
+    struct DirtyMethod {
+        std::uint32_t method = 0;
+        std::uint32_t value = 0;
+    };
+
     bool Write(std::uint32_t method, std::uint32_t value) noexcept {
         if ((method & 3U) != 0 || method >= kRegisterBytes)
             return false;
@@ -51,6 +56,28 @@ public:
                 for (std::uint64_t probe = bits; (probe & 1U) == 0U; probe >>= 1U) ++bit;
                 if (count < capacity && methods)
                     methods[count] = static_cast<std::uint32_t>((word * 64U + bit) * 4U);
+                ++count;
+                bits &= bits - 1U;
+            }
+        }
+        return count;
+    }
+
+    // Copies method/value pairs from the dirty set in one pass. The return
+    // value is the total number available, even when capacity is smaller; only
+    // the first capacity entries are written. Dirty bits are not cleared here.
+    std::size_t CollectDirtyWrites(DirtyMethod* writes, std::size_t capacity) const noexcept {
+        std::size_t count = 0;
+        for (std::size_t word = 0; word < dirty_.size(); ++word) {
+            std::uint64_t bits = dirty_[word];
+            while (bits) {
+                unsigned bit = 0;
+                for (std::uint64_t probe = bits; (probe & 1U) == 0U; probe >>= 1U) ++bit;
+                const std::size_t index = word * 64U + bit;
+                if (count < capacity && writes) {
+                    writes[count].method = static_cast<std::uint32_t>(index * 4U);
+                    writes[count].value = registers_[index];
+                }
                 ++count;
                 bits &= bits - 1U;
             }
