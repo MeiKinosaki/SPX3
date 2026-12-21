@@ -25,6 +25,8 @@ struct State {
     std::uint64_t dar = 0;
     std::uint32_t dsisr = 0;
     std::uint64_t msr = 0;
+    std::uint64_t reservationAddress = 0;
+    bool reservationValid = false;
     std::uint64_t exception_vector = 0x700;
 };
 enum class StepResult { Executed, Halted, InvalidInstruction, MemoryFault, Exception };
@@ -650,6 +652,36 @@ public:
         }
         case 31: {
             const unsigned xo = (op >> 1) & 1023U;
+            if (xo == 20U) { // lwarx: reserve one aligned 32-bit guest word
+                const std::uint64_t address = (ra ? state_.gpr[ra] : 0U) + state_.gpr[rb];
+                std::uint32_t value = 0;
+                if ((address & 3U) != 0U || !Read32(address, value)) {
+                    state_.dar = address;
+                    state_.reservationValid = false;
+                    return RaiseException(0x300U, 0x40000000U);
+                }
+                state_.gpr[rt] = static_cast<std::uint64_t>(static_cast<std::int64_t>(static_cast<std::int32_t>(value)));
+                state_.reservationAddress = address;
+                state_.reservationValid = true;
+                return StepResult::Executed;
+            }
+            if (xo == 150U) { // stwcx.: conditional store using the local reservation
+                if ((op & 1U) == 0U) return StepResult::InvalidInstruction;
+                const std::uint64_t address = (ra ? state_.gpr[ra] : 0U) + state_.gpr[rb];
+                const bool canStore = state_.reservationValid && state_.reservationAddress == address && (address & 3U) == 0U;
+                state_.reservationValid = false;
+                if (canStore && !Write32(address, static_cast<std::uint32_t>(state_.gpr[rt]))) {
+                    state_.dar = address;
+                    return RaiseException(0x300U, 0x42000000U);
+                }
+                const unsigned shift = 28U;
+                const std::uint32_t so = state_.xer & (1U << 31U);
+                const std::uint32_t cr0 = (canStore ? 0x2U : 0U) | (so ? 0x1U : 0U);
+                state_.cr = (state_.cr & ~(0xFU << shift)) | (cr0 << shift);
+                return StepResult::Executed;
+            }
+            // Indexed integer loads/stores used heavily by PPC64 code.
+
             // Indexed integer loads/stores used heavily by PPC64 code.
             if (xo == 21U || xo == 53U || xo == 23U || xo == 55U ||
                 xo == 87U || xo == 119U || xo == 279U || xo == 311U ||
