@@ -1,3 +1,5 @@
+- RSX `MethodState` now exposes `WriteBatch()` for packet-level method updates. It validates the complete offset list before changing any register, rejects null input for nonzero counts and invalid/alignment-breaking offsets, and then applies values in FIFO order (including repeated offsets) while preserving dirty tracking and generation updates. No build, tests, or rendered-game output are claimed.
+
 - PPU decoder adds `mcrxr` (opcode 31/XO 512): transfers the XER summary flags SO/OV/CA into the selected CR field and clears those three XER flags. This is limited to the architectural summary-bit transfer; broader XER carry/overflow behavior remains partial. No build, instruction tests, or game boot are claimed.
 
 - PPU integer decoder now implements `mfcr` (XO 19) and masked `mtcrf` (XO 144). `mfcr` copies the complete CR to the target GPR; `mtcrf` updates only the four-bit CR fields selected by FXM and preserves unselected fields. This expands condition-register data movement but does not complete XER/FPSCR or exception semantics. No build, instruction tests, or game boot are claimed.
