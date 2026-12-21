@@ -1,3 +1,5 @@
+- PPU decoder adds `mcrxr` (opcode 31/XO 512): transfers the XER summary flags SO/OV/CA into the selected CR field and clears those three XER flags. This is limited to the architectural summary-bit transfer; broader XER carry/overflow behavior remains partial. No build, instruction tests, or game boot are claimed.
+
 - PPU integer decoder now implements `mfcr` (XO 19) and masked `mtcrf` (XO 144). `mfcr` copies the complete CR to the target GPR; `mtcrf` updates only the four-bit CR fields selected by FXM and preserves unselected fields. This expands condition-register data movement but does not complete XER/FPSCR or exception semantics. No build, instruction tests, or game boot are claimed.
 
 - PPU decoder correction: moved `isel` to its architectural primary-opcode-31/XO-15 decode slot (it had been placed under opcode 19 in the preceding change, where it could not execute correctly) and implemented opcode-19/XO-0 `mcrf`, copying the selected four-bit CR field without changing other fields. This is a focused decoder correction plus one additional CR instruction. No build, instruction tests, or game boot are claimed.
