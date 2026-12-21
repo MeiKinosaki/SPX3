@@ -762,6 +762,58 @@ public:
                 if (update) state_.gpr[ra]=address;
                 return StepResult::Executed;
             }
+            if (xo == 534U || xo == 790U) { // lwbrx / lhbrx: indexed byte-reversed loads
+                const std::uint64_t address = (ra ? state_.gpr[ra] : 0U) + state_.gpr[rb];
+                if ((xo == 534U && (address & 3U) != 0U) ||
+                    (xo == 790U && (address & 1U) != 0U)) {
+                    state_.dar = address;
+                    return RaiseException(0x600U, 0x40000000U);
+                }
+                if (xo == 534U) {
+                    std::uint32_t value = 0;
+                    if (!Read32(address, value)) {
+                        state_.dar = address;
+                        return RaiseException(0x300U, 0x40000000U);
+                    }
+                    state_.gpr[rt] = ((value & 0x000000FFU) << 24U) |
+                                     ((value & 0x0000FF00U) << 8U) |
+                                     ((value & 0x00FF0000U) >> 8U) |
+                                     ((value & 0xFF000000U) >> 24U);
+                } else {
+                    std::uint16_t value = 0;
+                    if (!Read16(address, value)) {
+                        state_.dar = address;
+                        return RaiseException(0x300U, 0x40000000U);
+                    }
+                    state_.gpr[rt] = static_cast<std::uint16_t>((value << 8U) | (value >> 8U));
+                }
+                return StepResult::Executed;
+            }
+            if (xo == 662U || xo == 918U) { // stwbrx / sthbrx: indexed byte-reversed stores
+                const std::uint64_t address = (ra ? state_.gpr[ra] : 0U) + state_.gpr[rb];
+                if ((xo == 662U && (address & 3U) != 0U) ||
+                    (xo == 918U && (address & 1U) != 0U)) {
+                    state_.dar = address;
+                    return RaiseException(0x600U, 0x42000000U);
+                }
+                bool ok = false;
+                if (xo == 662U) {
+                    const std::uint32_t value = static_cast<std::uint32_t>(state_.gpr[rt]);
+                    const std::uint32_t reversed = ((value & 0x000000FFU) << 24U) |
+                                                   ((value & 0x0000FF00U) << 8U) |
+                                                   ((value & 0x00FF0000U) >> 8U) |
+                                                   ((value & 0xFF000000U) >> 24U);
+                    ok = Write32(address, reversed);
+                } else {
+                    const std::uint16_t value = static_cast<std::uint16_t>(state_.gpr[rt]);
+                    ok = Write16(address, static_cast<std::uint16_t>((value << 8U) | (value >> 8U)));
+                }
+                if (!ok) {
+                    state_.dar = address;
+                    return RaiseException(0x300U, 0x42000000U);
+                }
+                return StepResult::Executed;
+            }
             if (xo == 1014U) { // dcbz: zero the aligned 128-byte Cell PPU cache block
                 const std::uint64_t effectiveAddress = (ra ? state_.gpr[ra] : 0U) + state_.gpr[rb];
                 constexpr std::uint64_t kPpuCacheLineBytes = 128U;
