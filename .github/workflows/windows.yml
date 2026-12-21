@@ -13,7 +13,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Configure
-        run: cmake -S . -B build -A x64 -DSPX3_BUILD_TESTS=ON
+        run: cmake -S . -B build -A x64 -DSPX3_BUILD_TESTS=ON -DSPX3_LOW_MEMORY_DEFAULT=ON
       - name: Build Release
         run: cmake --build build --config Release --parallel
       - name: Run tests
