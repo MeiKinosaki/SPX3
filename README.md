@@ -207,3 +207,23 @@ Refined exception entry in `src/ppu_interpreter.h` by adding an explicit saved-P
 - SPU scheduler correction in `src/spu_runtime.h`: channel-blocked SPUs remain in the scheduler's service set so queued MFC DMA commands continue to progress even while guest instruction execution is parked. When DMA work completes, the SPU is made eligible to retry its blocked channel operation on a later scheduler pass. DMA fault reporting now uses per-run deltas instead of repeatedly counting the lifetime cumulative fault total. This does not implement full SPU event/interrupt delivery, mailbox-specific wakeup, tag-stall semantics, or hardware timing. No build/tests/game execution are claimed.
 
 - PPU privilege enforcement in `src/ppu_interpreter.h`: `mfmsr` and `mtmsr` now raise a program exception when executed in problem state. `mtspr` now distinguishes user-accessible XER/LR/CTR writes from supervisor-only DSISR/DAR/SRR0/SRR1 writes and raises the same exception for unauthorized access, preserving the faulting instruction address. This remains a partial PowerPC privilege model; complete MSR bit semantics, exception masking/return behavior, and the full privileged instruction set are still outstanding. No build, tests, or game boot were run/verified.
+
+
+## Multi-platform packaging and ports
+
+Initial packaging infrastructure has been added for desktop distribution:
+- CMake now installs the `spx3` executable and configures CPack packages.
+- Windows CI target: portable ZIP plus a Windows installer built with Inno Setup.
+- Linux x86-64 CI target: portable TGZ and Debian DEB package.
+- A dedicated workflow, `.github/workflows/platform-packages.yml`, configures, builds, runs the existing smoke tests, and uploads generated packages as workflow artifacts.
+
+**Important status distinction:** these are packaging/build-pipeline changes, not proof that the packages already built or launched. Check the GitHub Actions run and inspect its artifacts before calling Windows/Linux distribution validated. The current Linux frontend is still a minimal command-line entry point; it is not yet a Linux GUI.
+
+The separate port roadmap is documented in [docs/PLATFORM_PORTS.md](docs/PLATFORM_PORTS.md):
+- AMD CPUs use the generic x86-64 target; there is no separate AMD operating-system port and no AVX/AVX2 requirement is intentionally added.
+- ARM64 needs native toolchains and runtime validation.
+- Xbox 360 needs a Xenon/libXenon target and platform-specific frontend/backend work.
+- Android needs an Android NDK application and mobile UI/input integration.
+- iOS needs an Apple/Xcode application target and signing on macOS.
+
+No Xbox 360, ARM64, Android, or iOS binary is produced by this first packaging step. Game execution remains unproven.
