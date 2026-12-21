@@ -119,6 +119,9 @@ void UpdateMemoryStatus() {
         // Release decoded cover bitmaps immediately; list rows remain intact and can be reloaded later.
         ImageList_RemoveAll(g_cover_images);
         if (g_list) InvalidateRect(g_list, nullptr, TRUE);
+    } else if (!g_memory_pressure_active && wasUnderPressure && g_main) {
+        // Rebuild the cover cache only after memory pressure has subsided.
+        PostMessageW(g_main, WM_COMMAND, CMD_REFRESH, 0);
     }
     swprintf_s(status, L"SPX3 v0.1b | RAM: %llu MiB | Pico: %llu MiB | %s",
         static_cast<unsigned long long>(usedMiB), static_cast<unsigned long long>(peakMiB),
