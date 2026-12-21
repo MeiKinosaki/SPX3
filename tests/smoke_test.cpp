@@ -177,6 +177,33 @@ int main() {
             SPX3_TEST_FAIL();
     }
 
+    // Single-page writes avoid temporary allocation; cross-page writes remain
+    // all-or-nothing when the commitment budget cannot cover the second page.
+    {
+        using spx3::memory::AddressSpace;
+        const auto page = AddressSpace::kPageSize;
+        AddressSpace guest({{0, 4U * page, true, true}}, page);
+        const std::uint8_t first[] = {0x11U, 0x22U, 0x33U, 0x44U};
+        std::uint8_t readback[sizeof(first)]{};
+        if (!guest.Write(0x100U, first, sizeof(first)) ||
+            !guest.Write(0x200U, first, sizeof(first)) ||
+            guest.CommittedPageCount() != 1U ||
+            !guest.Read(0x100U, readback, sizeof(readback)) ||
+            std::memcmp(first, readback, sizeof(first)) != 0)
+            SPX3_TEST_FAIL();
+        if (guest.Write(page - 2U, first, sizeof(first)) ||
+            guest.CommittedPageCount() != 1U)
+            SPX3_TEST_FAIL();
+        if (!guest.SetMaximumCommittedBytes(2U * page) ||
+            !guest.Write(page - 2U, first, sizeof(first)) ||
+            guest.CommittedPageCount() != 2U)
+            SPX3_TEST_FAIL();
+        std::uint8_t crossingReadback[sizeof(first)]{};
+        if (!guest.Read(page - 2U, crossingReadback, sizeof(crossingReadback)) ||
+            std::memcmp(first, crossingReadback, sizeof(first)) != 0)
+            SPX3_TEST_FAIL();
+    }
+
     // RSX releases a framebuffer that exceeds the emergency pressure budget.
     {
         spx3::rsx::SoftwareRenderer renderer;
