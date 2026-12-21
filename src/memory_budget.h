@@ -62,8 +62,8 @@ constexpr AdaptiveMemoryLimits LimitsForRuntime(MemoryProfile profile, bool memo
         : AdaptiveMemoryLimits{base.cover_count, base.iso_read_bytes,
                                base.io_chunk_bytes, false};
 }
-constexpr std::uint64_t kMemoryPressureEnterBytes = 1536ULL * 1024ULL * 1024ULL;
-constexpr std::uint64_t kMemoryPressureExitBytes = 1280ULL * 1024ULL * 1024ULL;
+constexpr std::uint64_t kMemoryPressureEnterBytes = 768ULL * 1024ULL * 1024ULL;
+constexpr std::uint64_t kMemoryPressureExitBytes = 640ULL * 1024ULL * 1024ULL;
 constexpr bool UpdateMemoryPressureHysteresis(bool active, std::uint64_t workingSetBytes) noexcept {
     return active ? workingSetBytes > kMemoryPressureExitBytes
                   : workingSetBytes >= kMemoryPressureEnterBytes;
