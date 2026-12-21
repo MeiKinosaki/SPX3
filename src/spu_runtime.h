@@ -93,7 +93,7 @@ public:
                             std::uint32_t value) {
         auto* unit = Find(id);
         if (!unit) return false;
-        unit->cpu->PushChannel(channel, value);
+        if (!unit->cpu->TryPushChannel(channel, value)) return false;
         unit->info.active = true;
         unit->info.channelBlocked = false;
         return true;
