@@ -26,6 +26,7 @@ struct State {
     std::uint32_t dsisr = 0;
     std::uint64_t msr = 0;
     std::uint64_t reservationAddress = 0;
+    std::uint8_t reservationSize = 0;
     bool reservationValid = false;
     std::uint64_t exception_vector = 0x700;
 };
@@ -68,7 +69,8 @@ public:
     void InvalidateReservationForWrite(std::uint64_t address, std::size_t length) noexcept {
         if (!state_.reservationValid || length == 0U) return;
         const std::uint64_t reserved = state_.reservationAddress;
-        if (address <= reserved ? reserved - address < length : address - reserved < 4U)
+        const std::uint64_t reservedSize = state_.reservationSize ? state_.reservationSize : 4U;
+        if (address <= reserved ? reserved - address < length : address - reserved < reservedSize)
             state_.reservationValid = false;
     }
     bool Write64(std::uint64_t address, std::uint64_t value) noexcept {
@@ -672,7 +674,39 @@ public:
                 }
                 state_.gpr[rt] = static_cast<std::uint64_t>(static_cast<std::int64_t>(static_cast<std::int32_t>(value)));
                 state_.reservationAddress = address;
+                state_.reservationSize = 4U;
                 state_.reservationValid = true;
+                return StepResult::Executed;
+            }
+            if (xo == 84U) { // ldarx: reserve one aligned 64-bit guest doubleword
+                const std::uint64_t address = (ra ? state_.gpr[ra] : 0U) + state_.gpr[rb];
+                std::uint64_t value = 0;
+                if ((address & 7U) != 0U || !Read64(address, value)) {
+                    state_.dar = address;
+                    state_.reservationValid = false;
+                    state_.reservationSize = 0U;
+                    return RaiseException(0x300U, 0x40000000U);
+                }
+                state_.gpr[rt] = value;
+                state_.reservationAddress = address;
+                state_.reservationSize = 8U;
+                state_.reservationValid = true;
+                return StepResult::Executed;
+            }
+            if (xo == 214U) { // stdcx.: conditional 64-bit store
+                if ((op & 1U) == 0U) return StepResult::InvalidInstruction;
+                const std::uint64_t address = (ra ? state_.gpr[ra] : 0U) + state_.gpr[rb];
+                const bool canStore = state_.reservationValid && state_.reservationSize == 8U &&
+                                      state_.reservationAddress == address && (address & 7U) == 0U;
+                state_.reservationValid = false;
+                state_.reservationSize = 0U;
+                if (canStore && !Write64(address, state_.gpr[rt])) {
+                    state_.dar = address;
+                    return RaiseException(0x300U, 0x42000000U);
+                }
+                const std::uint32_t so = state_.xer & (1U << 31U);
+                const std::uint32_t cr0 = (canStore ? 0x2U : 0U) | (so ? 0x1U : 0U);
+                state_.cr = (state_.cr & ~(0xFU << 28U)) | (cr0 << 28U);
                 return StepResult::Executed;
             }
             if (xo == 150U) { // stwcx.: conditional store using the local reservation
@@ -680,6 +714,7 @@ public:
                 const std::uint64_t address = (ra ? state_.gpr[ra] : 0U) + state_.gpr[rb];
                 const bool canStore = state_.reservationValid && state_.reservationAddress == address && (address & 3U) == 0U;
                 state_.reservationValid = false;
+                state_.reservationSize = 0U;
                 if (canStore && !Write32(address, static_cast<std::uint32_t>(state_.gpr[rt]))) {
                     state_.dar = address;
                     return RaiseException(0x300U, 0x42000000U);
