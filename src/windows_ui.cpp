@@ -112,8 +112,14 @@ void UpdateMemoryStatus() {
     const SIZE_T usedMiB = counters.WorkingSetSize / (1024U * 1024U);
     const SIZE_T peakMiB = counters.PeakWorkingSetSize / (1024U * 1024U);
     wchar_t status[192]{};
+    const bool wasUnderPressure = g_memory_pressure_active;
     g_memory_pressure_active = spx3::memory::UpdateMemoryPressureHysteresis(
         g_memory_pressure_active, static_cast<std::uint64_t>(counters.WorkingSetSize));
+    if (g_memory_pressure_active && !wasUnderPressure && g_cover_images) {
+        // Release decoded cover bitmaps immediately; list rows remain intact and can be reloaded later.
+        ImageList_RemoveAll(g_cover_images);
+        if (g_list) InvalidateRect(g_list, nullptr, TRUE);
+    }
     swprintf_s(status, L"SPX3 v0.1b | RAM: %llu MiB | Pico: %llu MiB | %s",
         static_cast<unsigned long long>(usedMiB), static_cast<unsigned long long>(peakMiB),
         g_memory_pressure_active ? L"Proteção de memória ativa: caches e leituras reduzidos" : L"Emulação indisponível");
@@ -325,6 +331,10 @@ HBITMAP LoadCoverBitmap(const std::wstring& path) {
     return result;
 }
 bool DownloadCoverForSelectedGame() {
+    if (g_memory_pressure_active) {
+        SetStatus(L"Download de capas adiado: proteção de memória ativa.");
+        return false;
+    }
     if (g_cover_download_busy.load()) {
         SetStatus(L"Um download de capa já está em andamento.");
         return false;
@@ -432,7 +442,12 @@ int FindCoverImage(const std::wstring& gamePath, const std::wstring& serial) {
         cacheLimit = spx3::memory::CoverCacheLimitForWorkingSet(static_cast<std::uint64_t>(memory.WorkingSetSize));
     }
     cacheLimit = std::min(cacheLimit, spx3::memory::CoverCountLimitForProfile(g_memory_profile, g_memory_pressure_active));
-    if (static_cast<std::size_t>(ImageList_GetImageCount(g_cover_images)) >= cacheLimit) return 0;
+    if (g_memory_pressure_active)
+        cacheLimit = std::min(cacheLimit, spx3::memory::kCriticalCoverCacheLimit);
+    const std::size_t cachedCount = static_cast<std::size_t>(ImageList_GetImageCount(g_cover_images));
+    if (cachedCount >= cacheLimit ||
+        (cachedCount + 1U) * spx3::memory::kCoverBitmapBytes > spx3::memory::kMaxCoverCacheBytes)
+        return 0;
     std::vector<std::wstring> candidates;
     const std::wstring coverDir = g_game_folder + L"\\covers\\";
     const std::wstring extensions[] = { L".png", L".jpg", L".jpeg", L".bmp" };
