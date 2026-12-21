@@ -1,6 +1,8 @@
 cmake_minimum_required(VERSION 3.20)
 project(SPX3 VERSION 0.9.0 LANGUAGES CXX)
 
+include(GNUInstallDirs)
+
 option(SPX3_BUILD_TESTS "Build SPX3 tests" ON)
 
 if(WIN32)
@@ -18,6 +20,11 @@ else()
   target_compile_options(spx3 PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 
+install(TARGETS spx3
+  RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+  BUNDLE DESTINATION .
+)
+
 if(SPX3_BUILD_TESTS)
   enable_testing()
   add_executable(spx3_smoke_test tests/smoke_test.cpp)
@@ -25,3 +32,21 @@ if(SPX3_BUILD_TESTS)
   target_include_directories(spx3_smoke_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
   add_test(NAME spx3_smoke_test COMMAND spx3_smoke_test)
 endif()
+
+set(CPACK_PACKAGE_NAME "SPX3")
+set(CPACK_PACKAGE_VENDOR "MeiKinosaki")
+set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "Experimental PlayStation 3 emulator")
+set(CPACK_PACKAGE_VERSION ${PROJECT_VERSION})
+set(CPACK_PACKAGE_CONTACT "https://github.com/MeiKinosaki/SPX3")
+set(CPACK_PACKAGE_FILE_NAME "SPX3-${PROJECT_VERSION}-${CMAKE_SYSTEM_NAME}-${CMAKE_SYSTEM_PROCESSOR}")
+if(WIN32)
+  set(CPACK_GENERATOR "ZIP")
+elseif(APPLE)
+  set(CPACK_GENERATOR "TGZ")
+else()
+  set(CPACK_GENERATOR "TGZ;DEB")
+  set(CPACK_DEBIAN_PACKAGE_MAINTAINER "MeiKinosaki")
+  set(CPACK_DEBIAN_PACKAGE_SECTION "games")
+  set(CPACK_DEBIAN_PACKAGE_ARCHITECTURE ${CMAKE_SYSTEM_PROCESSOR})
+endif()
+include(CPack)
