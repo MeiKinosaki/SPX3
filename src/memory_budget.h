@@ -64,9 +64,19 @@ constexpr AdaptiveMemoryLimits LimitsForRuntime(MemoryProfile profile, bool memo
 }
 constexpr std::uint64_t kMemoryPressureEnterBytes = 768ULL * 1024ULL * 1024ULL;
 constexpr std::uint64_t kMemoryPressureExitBytes = 640ULL * 1024ULL * 1024ULL;
+constexpr std::uint64_t kAvailableMemoryPressureEnterBytes = 512ULL * 1024ULL * 1024ULL;
+constexpr std::uint64_t kAvailableMemoryPressureExitBytes = 768ULL * 1024ULL * 1024ULL;
 constexpr bool UpdateMemoryPressureHysteresis(bool active, std::uint64_t workingSetBytes) noexcept {
     return active ? workingSetBytes > kMemoryPressureExitBytes
                   : workingSetBytes >= kMemoryPressureEnterBytes;
+}
+constexpr bool UpdateMemoryPressureFromSystem(bool active, std::uint64_t workingSetBytes,
+                                               std::uint64_t availablePhysicalBytes) noexcept {
+    if (active)
+        return workingSetBytes > kMemoryPressureExitBytes ||
+               availablePhysicalBytes < kAvailableMemoryPressureExitBytes;
+    return workingSetBytes >= kMemoryPressureEnterBytes ||
+           availablePhysicalBytes <= kAvailableMemoryPressureEnterBytes;
 }
 
 constexpr std::size_t CoverCountLimitForProfile(MemoryProfile profile, bool memoryPressure) noexcept {
