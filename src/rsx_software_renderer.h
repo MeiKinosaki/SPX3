@@ -13,6 +13,20 @@ namespace spx3::rsx {
 // rendering path, but it is not yet a decoder for the PS3 RSX draw-method ABI.
 class SoftwareRenderer {
 public:
+    // Color and depth buffers use eight host bytes per pixel. Keep the default
+    // conservative for low-memory Windows x64 systems; callers may raise it
+    // explicitly on larger targets.
+    static constexpr std::size_t kDefaultFramebufferBudgetBytes = 32U * 1024U * 1024U;
+
+    explicit SoftwareRenderer(std::size_t memoryBudgetBytes = kDefaultFramebufferBudgetBytes) noexcept
+        : memoryBudgetBytes_(memoryBudgetBytes) {}
+
+    bool SetMemoryBudgetBytes(std::size_t bytes) noexcept {
+        if (color_.size() > bytes / (sizeof(std::uint32_t) + sizeof(float))) return false;
+        memoryBudgetBytes_ = bytes;
+        return true;
+    }
+    std::size_t MemoryBudgetBytes() const noexcept { return memoryBudgetBytes_; }
     struct Vertex {
         float x = 0.0f; // framebuffer coordinates
         float y = 0.0f;
@@ -27,7 +41,11 @@ public:
         if (!width || !height || width > 4096U || height > 4096U ||
             static_cast<std::uint64_t>(width) * height > 16U * 1024U * 1024U)
             return false;
-        const std::size_t pixels = static_cast<std::size_t>(width) * height;
+        const std::uint64_t pixelCount = static_cast<std::uint64_t>(width) * height;
+        constexpr std::size_t bytesPerPixel = sizeof(std::uint32_t) + sizeof(float);
+        if (pixelCount > memoryBudgetBytes_ / bytesPerPixel ||
+            pixelCount > std::numeric_limits<std::size_t>::max()) return false;
+        const std::size_t pixels = static_cast<std::size_t>(pixelCount);
         try {
             std::vector<std::uint32_t> color(pixels, 0xff000000U);
             std::vector<float> depth(pixels, 1.0f);
@@ -142,6 +160,7 @@ private:
         return 0xff000000U | (mix(16U) << 16U) | (mix(8U) << 8U) | mix(0U);
     }
 
+    std::size_t memoryBudgetBytes_ = kDefaultFramebufferBudgetBytes;
     std::uint32_t width_ = 0;
     std::uint32_t height_ = 0;
     std::uint64_t drawCalls_ = 0;
