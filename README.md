@@ -259,3 +259,13 @@ This is shared infrastructure, not yet a completed native Android/iOS/Xbox 360 p
 ### RSX framebuffer memory budget
 
 The CPU RSX software renderer now defaults to a 32 MiB budget for its color and depth buffers combined (8 bytes per pixel). Framebuffer resize requests that exceed the configured budget are rejected before allocation, and a failed resize preserves the previously allocated framebuffer. A frontend may explicitly raise or lower the budget with `SetMemoryBudgetBytes`; lowering it below the currently allocated framebuffer is rejected. This bounds the renderer's framebuffer allocation but does not cap total emulator memory or implement automatic pressure-driven resizing. Smoke-test coverage has been added; no successful build or runtime rendering validation is claimed until CI completes.
+
+
+### Adaptive PPU and RSX allocation protection
+
+- The PPU standalone-memory path now exposes a bounded, transactional resize API. Requests above its current budget fail without replacing the existing memory buffer. The legacy mutable `memory()` accessor remains available for compatibility and can bypass this guard if callers resize the vector directly.
+- The shared sparse guest address space can change its committed-page ceiling. Under memory pressure it limits future page commitment to 128 MiB, or the already-committed amount when that is higher; existing guest pages are not discarded. The normal configured ceiling is restored when pressure clears.
+- The PPU interpreter forwards pressure transitions to its attached shared address space. Its standalone memory budget is reduced to 64 MiB during pressure, without forcibly discarding already allocated memory.
+- The RSX software renderer drops its framebuffer only when the existing color/depth buffers exceed the 8 MiB emergency budget. The command pipeline exposes this pressure transition to its frontend.
+
+These are bounded allocation controls, not a global allocator or a guarantee against every possible host allocation failure. Smoke-test cases were added, but compilation and test execution remain unverified until GitHub Actions reports a run and result.
