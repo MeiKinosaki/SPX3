@@ -242,15 +242,15 @@ public:
     // address space, while the SPU side always reads/writes its own 256 KiB LS.
     bool DmaGet(std::uint32_t lsAddress, std::uint64_t effectiveAddress, std::size_t size) noexcept {
         if (!mainMemory_ || !AlignedDma(lsAddress, effectiveAddress, size)) return false;
-        std::vector<std::uint8_t> bytes;
-        try { bytes.resize(size); } catch (...) { return false; }
+        // MFC transfers are capped at 16 KiB, so a fixed scratch buffer avoids
+        // a heap allocation for every DMA command and bounds transient memory.
+        std::array<std::uint8_t, kMaxDmaTransferSize> bytes{};
         if (!mainMemory_->Read(effectiveAddress, bytes.data(), size)) return false;
         return state_.WriteLocalStore(lsAddress, bytes.data(), size);
     }
     bool DmaPut(std::uint32_t lsAddress, std::uint64_t effectiveAddress, std::size_t size) noexcept {
         if (!mainMemory_ || !AlignedDma(lsAddress, effectiveAddress, size)) return false;
-        std::vector<std::uint8_t> bytes;
-        try { bytes.resize(size); } catch (...) { return false; }
+        std::array<std::uint8_t, kMaxDmaTransferSize> bytes{};
         if (!state_.ReadLocalStore(lsAddress, bytes.data(), size)) return false;
         return mainMemory_->Write(effectiveAddress, bytes.data(), size);
     }
