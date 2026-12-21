@@ -39,14 +39,26 @@ public:
         (void)TryResizeMemory(memorySize);
     }
     Interpreter(std::size_t memorySize, std::size_t memoryBudgetBytes) noexcept
-        : memoryBudgetBytes_(memoryBudgetBytes) {
+        : memoryBudgetBytes_(memoryBudgetBytes), normalMemoryBudgetBytes_(memoryBudgetBytes) {
         (void)TryResizeMemory(memorySize);
     }
     bool SetMemoryBudgetBytes(std::size_t bytes) noexcept {
         if (memory_.size() > bytes) return false;
-        memoryBudgetBytes_ = bytes;
+        normalMemoryBudgetBytes_ = bytes;
+        memoryBudgetBytes_ = memoryPressure_
+            ? std::max(memory_.size(), std::min(normalMemoryBudgetBytes_, kPressureStandaloneMemoryBudgetBytes))
+            : normalMemoryBudgetBytes_;
         return true;
     }
+    static constexpr std::size_t kPressureStandaloneMemoryBudgetBytes = 64U * 1024U * 1024U;
+    void ApplyMemoryPressure(bool active) noexcept {
+        memoryPressure_ = active;
+        memoryBudgetBytes_ = active
+            ? std::max(memory_.size(), std::min(normalMemoryBudgetBytes_, kPressureStandaloneMemoryBudgetBytes))
+            : normalMemoryBudgetBytes_;
+        if (addressSpace_) addressSpace_->ApplyMemoryPressure(active);
+    }
+    bool IsMemoryPressureActive() const noexcept { return memoryPressure_; }
     std::size_t MemoryBudgetBytes() const noexcept { return memoryBudgetBytes_; }
     bool TryResizeMemory(std::size_t bytes) noexcept {
         if (bytes > memoryBudgetBytes_) return false;
@@ -1295,6 +1307,8 @@ private:
     State state_{};
     std::vector<std::uint8_t> memory_;
     std::size_t memoryBudgetBytes_ = kDefaultStandaloneMemoryBudgetBytes;
+    std::size_t normalMemoryBudgetBytes_ = kDefaultStandaloneMemoryBudgetBytes;
+    bool memoryPressure_ = false;
     memory::AddressSpace* addressSpace_ = nullptr;
     SyscallHandler syscallHandler_ = nullptr;
     void* syscallContext_ = nullptr;
