@@ -9,6 +9,7 @@
 #include "spu_state.h"
 #include "self_container.h"
 #include "rsx_command_processor.h"
+#include "rsx_command_pipeline.h"
 #include "rsx_software_renderer.h"
 #include "performance_settings.h"
 #include "game_format.h"
@@ -833,6 +834,19 @@ int main() {
             spx3::rsx::CommandProcessor::Result::InvalidMethod) SPX3_TEST_FAIL();
         rsx.Reset();
         if (rsx.ReadMethod(0x100U) != 0 || rsx.MethodWriteCount() != 0) SPX3_TEST_FAIL();
+    }
+
+    // The RSX frontend can submit mapped FIFO words without a temporary vector.
+    {
+        spx3::rsx::CommandPipeline pipeline;
+        const std::uint32_t fifoWords[] = {
+            (2U << 18U) | 0x180U, 0x12345678U, 0x9ABCDEF0U
+        };
+        if (pipeline.Submit(fifoWords, 3U) !=
+            spx3::rsx::CommandProcessor::Result::Complete ||
+            pipeline.ReadMethod(0x180U) != 0x12345678U ||
+            pipeline.ReadMethod(0x184U) != 0x9ABCDEF0U ||
+            pipeline.MethodWriteCount() != 2U) SPX3_TEST_FAIL();
     }
 
     // Sparse PS3 address-space tests.
