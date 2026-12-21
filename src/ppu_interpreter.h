@@ -577,11 +577,14 @@ public:
         }
         case 19: {
             const unsigned xo = (op >> 1) & 1023U;
-            if (xo == 15U) { // isel: select a GPR source using one CR bit
-                const unsigned conditionBit = (op >> 6U) & 31U;
-                const bool condition = ((state_.cr >> (31U - conditionBit)) & 1U) != 0U;
-                const std::uint64_t sourceA = ra == 0U ? 0U : state_.gpr[ra];
-                state_.gpr[rt] = condition ? sourceA : state_.gpr[rb];
+            if (xo == 0U) { // mcrf: copy one CR field to another
+                const unsigned destination = (op >> 23U) & 7U;
+                const unsigned source = (op >> 18U) & 7U;
+                const unsigned destinationShift = 28U - destination * 4U;
+                const unsigned sourceShift = 28U - source * 4U;
+                const std::uint32_t field = (state_.cr >> sourceShift) & 0xFU;
+                state_.cr = (state_.cr & ~(0xFU << destinationShift)) |
+                            (field << destinationShift);
                 return StepResult::Executed;
             }
             if (xo == 50U) { // rfi: privileged return from interrupt
@@ -674,6 +677,13 @@ public:
         }
         case 31: {
             const unsigned xo = (op >> 1) & 1023U;
+            if (xo == 15U) { // isel: select a GPR source using one CR bit
+                const unsigned conditionBit = (op >> 6U) & 31U;
+                const bool condition = ((state_.cr >> (31U - conditionBit)) & 1U) != 0U;
+                const std::uint64_t sourceA = ra == 0U ? 0U : state_.gpr[ra];
+                state_.gpr[rt] = condition ? sourceA : state_.gpr[rb];
+                return StepResult::Executed;
+            }
             if (xo == 20U) { // lwarx: reserve one aligned 32-bit guest word
                 const std::uint64_t address = (ra ? state_.gpr[ra] : 0U) + state_.gpr[rb];
                 std::uint32_t value = 0;
