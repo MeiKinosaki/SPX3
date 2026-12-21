@@ -254,3 +254,8 @@ The Linux/console command-line frontend now exposes `--platform`, `--version`, a
 Smoke-test assertions cover the no-AVX baseline declaration, architecture labels, and low-memory budget thresholds. They are added to CI but are not claimed as passing until the workflow reports success.
 
 This is shared infrastructure, not yet a completed native Android/iOS/Xbox 360 port. Those still require platform-specific entrypoints, toolchains, graphics/input backends, and on-device validation.
+
+
+### RSX framebuffer memory budget
+
+The CPU RSX software renderer now defaults to a 32 MiB budget for its color and depth buffers combined (8 bytes per pixel). Framebuffer resize requests that exceed the configured budget are rejected before allocation, and a failed resize preserves the previously allocated framebuffer. A frontend may explicitly raise or lower the budget with `SetMemoryBudgetBytes`; lowering it below the currently allocated framebuffer is rejected. This bounds the renderer's framebuffer allocation but does not cap total emulator memory or implement automatic pressure-driven resizing. Smoke-test coverage has been added; no successful build or runtime rendering validation is claimed until CI completes.
