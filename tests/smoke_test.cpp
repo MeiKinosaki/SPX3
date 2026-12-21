@@ -1145,6 +1145,30 @@ int main() {
             SPX3_TEST_FAIL();
     }
 
+    // SPU DMA backlog is reduced under host memory pressure and restored afterwards.
+    {
+        spx3::spu::State state;
+        spx3::spu::Interpreter cpu(state);
+        if (cpu.DmaQueueLimit() != spx3::spu::Interpreter::kMaxPendingDmaCommands)
+            SPX3_TEST_FAIL();
+        cpu.ApplyMemoryPressure(true);
+        if (!cpu.IsMemoryPressureActive() ||
+            cpu.DmaQueueLimit() != spx3::spu::Interpreter::kPressurePendingDmaCommands)
+            SPX3_TEST_FAIL();
+        cpu.ApplyMemoryPressure(false);
+        if (cpu.IsMemoryPressureActive() ||
+            cpu.DmaQueueLimit() != spx3::spu::Interpreter::kMaxPendingDmaCommands)
+            SPX3_TEST_FAIL();
+
+        spx3::memory::AddressSpace guest;
+        spx3::spu::Runtime runtime(guest);
+        runtime.ApplyMemoryPressure(true);
+        const auto id = runtime.CreateUnit("pressure-inherited");
+        if (id == 0U || !runtime.IsMemoryPressureActive()) SPX3_TEST_FAIL();
+        runtime.ApplyMemoryPressure(false);
+        if (runtime.IsMemoryPressureActive()) SPX3_TEST_FAIL();
+    }
+
     // The LV2 runtime forwards host pressure to its shared guest address space.
     {
         spx3::memory::AddressSpace guest;
