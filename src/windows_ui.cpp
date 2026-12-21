@@ -112,11 +112,13 @@ void UpdateMemoryStatus() {
     const SIZE_T usedMiB = counters.WorkingSetSize / (1024U * 1024U);
     const SIZE_T peakMiB = counters.PeakWorkingSetSize / (1024U * 1024U);
     wchar_t status[192]{};
-    g_memory_pressure_active = spx3::memory::UpdateMemoryPressure(g_memory_pressure_active,
-        static_cast<std::uint64_t>(counters.WorkingSetSize));
+    g_memory_pressure_active = spx3::memory::UpdateMemoryPressureHysteresis(
+        g_memory_pressure_active, static_cast<std::uint64_t>(counters.WorkingSetSize));
+    const auto adaptive = spx3::memory::LimitsForRuntime(g_memory_profile, g_memory_pressure_active);
     swprintf_s(status, L"SPX3 v0.1b | RAM: %llu MiB | Pico: %llu MiB | %s",
         static_cast<unsigned long long>(usedMiB), static_cast<unsigned long long>(peakMiB),
-        g_memory_pressure_active ? L"AVISO: consumo elevado de memória" : L"Emulação indisponível");
+        g_memory_pressure_active ? L"Proteção de memória ativa: caches e leituras reduzidos" : L"Emulação indisponível");
+    (void)adaptive;
     SetWindowTextW(g_status, status);
 }
 void SetLibraryView(bool grid) {
@@ -190,7 +192,8 @@ std::wstring Utf8ToWide(const std::string& value) {
 }
 bool ReadIsoBytesAt(const std::wstring& path, uint64_t offset, size_t length,
                     std::vector<unsigned char>& output) {
-    if (!spx3::memory::IsWithinLimit(length, spx3::memory::IsoReadLimitForProfile(g_memory_profile)) ||
+    const auto limits = spx3::memory::LimitsForRuntime(g_memory_profile, g_memory_pressure_active);
+    if (!spx3::memory::IsWithinLimit(length, limits.iso_read_bytes) ||
         offset > static_cast<uint64_t>((std::numeric_limits<int64_t>::max)())) return false;
     std::ifstream in(path, std::ios::binary);
     if (!in) return false;
