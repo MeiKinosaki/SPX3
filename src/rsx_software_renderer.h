@@ -37,11 +37,12 @@ public:
     static constexpr std::size_t kPressureFramebufferBudgetBytes = 8U * 1024U * 1024U;
 
     bool SetMemoryBudgetBytes(std::size_t bytes) noexcept {
-        if (color_.size() > bytes / (sizeof(std::uint32_t) + sizeof(float))) return false;
-        memoryBudgetBytes_ = bytes;
+        const std::size_t effectiveBudget = memoryPressure_
+            ? std::min(bytes, kPressureFramebufferBudgetBytes) : bytes;
+        if (color_.size() > effectiveBudget / (sizeof(std::uint32_t) + sizeof(float)))
+            return false;
         normalMemoryBudgetBytes_ = bytes;
-        if (memoryPressure_ && memoryBudgetBytes_ > kPressureFramebufferBudgetBytes)
-            memoryBudgetBytes_ = kPressureFramebufferBudgetBytes;
+        memoryBudgetBytes_ = effectiveBudget;
         return true;
     }
     std::size_t MemoryBudgetBytes() const noexcept { return memoryBudgetBytes_; }
