@@ -4,6 +4,7 @@ project(SPX3 VERSION 0.9.0 LANGUAGES CXX)
 include(GNUInstallDirs)
 
 option(SPX3_BUILD_TESTS "Build SPX3 tests" ON)
+option(SPX3_LOW_MEMORY_DEFAULT "Use conservative defaults for PCs with 4 GiB RAM or less" ON)
 
 if(WIN32)
   add_executable(spx3 WIN32 src/windows_ui.cpp)
@@ -16,8 +17,23 @@ target_compile_features(spx3 PRIVATE cxx_std_17)
 
 if(MSVC)
   target_compile_options(spx3 PRIVATE /W4 /permissive-)
-else()
+  # x64 MSVC uses the architectural baseline (SSE2); do not enable /arch:AVX or /arch:AVX2.
+  if(SPX3_LOW_MEMORY_DEFAULT)
+    target_compile_options(spx3 PRIVATE $<$<CONFIG:Release>:/O1>)
+  endif()
+elseif(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
   target_compile_options(spx3 PRIVATE -Wall -Wextra -Wpedantic)
+  if(WIN32 AND CMAKE_SIZEOF_VOID_P EQUAL 8)
+    # Explicit generic x86-64 baseline: no AVX/AVX2 or host-specific ISA dispatch.
+    target_compile_options(spx3 PRIVATE -march=x86-64 -mtune=generic)
+  endif()
+  if(SPX3_LOW_MEMORY_DEFAULT)
+    target_compile_options(spx3 PRIVATE $<$<CONFIG:Release>:-Os>)
+  endif()
+endif()
+
+if(SPX3_LOW_MEMORY_DEFAULT)
+  target_compile_definitions(spx3 PRIVATE SPX3_LOW_MEMORY_DEFAULT=1)
 endif()
 
 install(TARGETS spx3
