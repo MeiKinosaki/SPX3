@@ -107,10 +107,32 @@ public:
             if (item.second->info.status == ThreadStatus::Ready ||
                 item.second->info.status == ThreadStatus::Running)
                 order.push_back(item.first);
-        std::sort(order.begin(), order.end(), [this](std::uint64_t a, std::uint64_t b) {
-            const auto& x = threads_.at(a)->info;
-            const auto& y = threads_.at(b)->info;
-            return x.priority == y.priority ? a < b : x.priority < y.priority;
+        // Apply transitive priority inheritance for mutex owners before
+        // selecting the runnable order. Lower numeric values are higher priority.
+        std::map<std::uint64_t, std::uint32_t> effectivePriorities;
+        for (const auto& item : threads_)
+            effectivePriorities.emplace(item.first, item.second->info.priority);
+        for (std::size_t pass = 0; pass < threads_.size(); ++pass) {
+            bool changed = false;
+            for (const auto& item : mutexes_) {
+                const auto& mutex = item.second;
+                auto owner = effectivePriorities.find(mutex.owner);
+                if (owner == effectivePriorities.end()) continue;
+                for (const auto waiterId : mutex.waiters) {
+                    const auto waiter = effectivePriorities.find(waiterId);
+                    if (waiter != effectivePriorities.end() &&
+                        waiter->second < owner->second) {
+                        owner->second = waiter->second;
+                        changed = true;
+                    }
+                }
+            }
+            if (!changed) break;
+        }
+        std::sort(order.begin(), order.end(), [&effectivePriorities](std::uint64_t a, std::uint64_t b) {
+            const auto x = effectivePriorities.at(a);
+            const auto y = effectivePriorities.at(b);
+            return x == y ? a < b : x < y;
         });
         for (const auto id : order) {
             if (summary.instructions >= totalBudget) break;
