@@ -762,6 +762,57 @@ public:
                 if (update) state_.gpr[ra]=address;
                 return StepResult::Executed;
             }
+            if (xo == 535U || xo == 567U || xo == 599U || xo == 631U ||
+                xo == 663U || xo == 695U || xo == 727U || xo == 759U) {
+                // Indexed floating-point loads/stores: lfsx/u, lfdx/u, stfsx/u, stfdx/u.
+                const bool update = xo == 567U || xo == 631U || xo == 695U || xo == 759U;
+                const bool load = xo == 535U || xo == 567U || xo == 599U || xo == 631U;
+                const bool single = xo == 535U || xo == 567U || xo == 663U || xo == 695U;
+                const std::size_t width = single ? 4U : 8U;
+                if (update && (ra == 0U || ra == rt)) return StepResult::InvalidInstruction;
+                const std::uint64_t address = (ra ? state_.gpr[ra] : 0U) + state_.gpr[rb];
+                if ((address & (width - 1U)) != 0U) {
+                    state_.dar = address;
+                    return RaiseException(0x600U, load ? 0x40000000U : 0x42000000U);
+                }
+                if (load) {
+                    if (single) {
+                        std::uint32_t bits = 0;
+                        if (!Read32(address, bits)) {
+                            state_.dar = address;
+                            return RaiseException(0x300U, 0x40000000U);
+                        }
+                        float value = 0.0F;
+                        std::memcpy(&value, &bits, sizeof(value));
+                        state_.fpr[rt] = static_cast<double>(value);
+                    } else {
+                        std::uint64_t bits = 0;
+                        if (!Read64(address, bits)) {
+                            state_.dar = address;
+                            return RaiseException(0x300U, 0x40000000U);
+                        }
+                        std::memcpy(&state_.fpr[rt], &bits, sizeof(bits));
+                    }
+                } else {
+                    bool ok = false;
+                    if (single) {
+                        const float value = static_cast<float>(state_.fpr[rt]);
+                        std::uint32_t bits = 0;
+                        std::memcpy(&bits, &value, sizeof(bits));
+                        ok = Write32(address, bits);
+                    } else {
+                        std::uint64_t bits = 0;
+                        std::memcpy(&bits, &state_.fpr[rt], sizeof(bits));
+                        ok = Write64(address, bits);
+                    }
+                    if (!ok) {
+                        state_.dar = address;
+                        return RaiseException(0x300U, 0x42000000U);
+                    }
+                }
+                if (update) state_.gpr[ra] = address;
+                return StepResult::Executed;
+            }
             if (xo == 534U || xo == 790U) { // lwbrx / lhbrx: indexed byte-reversed loads
                 const std::uint64_t address = (ra ? state_.gpr[ra] : 0U) + state_.gpr[rb];
                 if ((xo == 534U && (address & 3U) != 0U) ||
