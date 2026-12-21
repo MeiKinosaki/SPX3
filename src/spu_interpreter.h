@@ -112,6 +112,7 @@ public:
     // exhaustion, or allocation failure leave the existing queue unchanged.
     bool EnqueueDmaList(const std::vector<DmaListElement>& elements) noexcept {
         if (elements.empty() || mfcTagId_ >= 32U ||
+            dmaQueue_.size() >= DmaQueueLimit() ||
             elements.size() > DmaQueueLimit() - dmaQueue_.size()) return false;
         for (const auto& element : elements) {
             if ((element.opcode != kMfcGet && element.opcode != kMfcPut) ||
@@ -142,6 +143,7 @@ public:
         if ((opcode != kMfcGetList && opcode != kMfcPutList) ||
             mfcTagId_ >= 32U || mfcSize_ == 0U || mfcSize_ > 2048U ||
             (mfcEal_ & 7U) != 0U ||
+            dmaQueue_.size() >= DmaQueueLimit() ||
             mfcSize_ > DmaQueueLimit() - dmaQueue_.size()) return false;
 
         const std::size_t count = mfcSize_;
