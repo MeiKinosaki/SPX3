@@ -135,6 +135,18 @@ int main() {
         if (UpdateMemoryPressureHysteresis(true, kMemoryPressureExitBytes)) SPX3_TEST_FAIL();
     }
 
+    // System-wide free RAM can independently activate pressure protection.
+    if (!spx3::memory::UpdateMemoryPressureFromSystem(false, 100U * 1024U * 1024U,
+            spx3::memory::kAvailableMemoryPressureEnterBytes)) SPX3_TEST_FAIL();
+    if (spx3::memory::UpdateMemoryPressureFromSystem(false, 100U * 1024U * 1024U,
+            spx3::memory::kAvailableMemoryPressureEnterBytes + 1U)) SPX3_TEST_FAIL();
+    if (!spx3::memory::UpdateMemoryPressureFromSystem(true, 100U * 1024U * 1024U,
+            spx3::memory::kAvailableMemoryPressureExitBytes - 1U)) SPX3_TEST_FAIL();
+    if (spx3::memory::UpdateMemoryPressureFromSystem(true, 100U * 1024U * 1024U,
+            spx3::memory::kAvailableMemoryPressureExitBytes)) SPX3_TEST_FAIL();
+    if (!spx3::memory::UpdateMemoryPressureFromSystem(true, 700U * 1024U * 1024U,
+            spx3::memory::kAvailableMemoryPressureExitBytes + 1U)) SPX3_TEST_FAIL();
+
     // Low-memory policy boundaries and overflow-safe image dimension checks.
     if (!spx3::memory::IsWithinLimit(spx3::memory::kMaxIsoReadBytes, spx3::memory::kMaxIsoReadBytes)) SPX3_TEST_FAIL();
     if (spx3::memory::IsWithinLimit(spx3::memory::kMaxIsoReadBytes + 1, spx3::memory::kMaxIsoReadBytes)) SPX3_TEST_FAIL();
