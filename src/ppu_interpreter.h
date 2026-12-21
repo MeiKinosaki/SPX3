@@ -586,7 +586,10 @@ public:
                 state_.pc = state_.srr0;
                 return StepResult::Executed;
             }
-            if (xo == 150U) return StepResult::Executed; // isync: execution serialization placeholder
+            if (xo == 150U) { // isync: serialize prior memory-visible execution effects.
+                std::atomic_thread_fence(std::memory_order_seq_cst);
+                return StepResult::Executed;
+            }
             if (xo == 16U || xo == 528U) { // bclr / bcctr
                 const unsigned bo = (op >> 21U) & 31U;
                 const unsigned bi = (op >> 16U) & 31U;
