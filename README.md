@@ -161,3 +161,8 @@ The incremental FIFO method decoder now rejects headers with bit 31 set as `Unsu
 ### PPU record-form updates
 
 The PPU interpreter now honors the instruction Rc bit for `cntlzw`, `cntlzd`, `extsb`, `extsh`, and `extsw`, updating CR0 from the resulting GPR value when Rc is set. This extends the record-form behavior for these implemented integer instructions; it does not imply complete PPU instruction coverage.
+
+
+### PPU data-storage and instruction-fetch exception addresses
+
+Refined exception entry in `src/ppu_interpreter.h` by adding an explicit saved-PC path. Data-storage faults raised while executing a memory instruction save that faulting instruction's address (the interpreter PC has already advanced); instruction-fetch faults pass the current PC directly, without subtracting four. This avoids conflating two different exception points and preserves the correct restart/fault location in SRR0 for these paths. This remains a partial exception model: privileged-state rules, full DSISR syndrome semantics, MMU/page faults, interrupt priorities, and exception-return instruction coverage are not complete. No build, tests, or PS3 game boot are claimed.
