@@ -238,3 +238,14 @@ The Windows x64 build now has an explicit generic CPU baseline and a low-memory 
 - The Windows frontend already starts with the Economy memory profile; its conservative limits include a 256 MiB tracked budget, 4 MiB maximum ISO read, and a smaller cover cache.
 
 Target audience: older Intel/AMD x86-64 PCs, including systems with 4 GiB RAM or less. This is a compatibility and resource-budget target, not a guarantee of playable PS3 performance on low-end hardware. The CI build still needs to complete successfully before the package is considered validated.
+
+
+## Platform runtime foundation
+
+The shared core now has a compile-time platform/CPU descriptor in `src/platform_target.h`, used by the memory budget defaults and CLI diagnostics. It identifies Windows, Linux, Android, iOS, macOS, and Xbox 360 build macros, plus x86/x64, ARM32/64, and PowerPC/Xenon architecture families. iOS detection uses Apple's `TargetConditionals.h`.
+
+The Linux/console command-line frontend now exposes `--platform`, `--version`, and `--help`. The platform policy chooses a 192 MiB tracked-memory budget when a caller reports 4 GiB RAM or less, 256 MiB for Android/iOS, and 96 MiB for Xbox 360. These are software tracking budgets, not hard process-memory caps. The Windows GUI continues to select its Economy profile at startup.
+
+Smoke-test assertions cover the no-AVX baseline declaration, architecture labels, and low-memory budget thresholds. They are added to CI but are not claimed as passing until the workflow reports success.
+
+This is shared infrastructure, not yet a completed native Android/iOS/Xbox 360 port. Those still require platform-specific entrypoints, toolchains, graphics/input backends, and on-device validation.
