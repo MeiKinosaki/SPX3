@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include "platform_target.h"
 
 namespace spx3::memory {
 constexpr std::uint64_t kLowMemoryTargetBytes = 4ULL * 1024ULL * 1024ULL * 1024ULL;
@@ -16,7 +17,7 @@ constexpr std::size_t kMaxIoChunkBytes = 1U * 1024U * 1024U;
 constexpr std::size_t kMaxParamSfoBytes = 4U * 1024U * 1024U;
 constexpr std::uint64_t kMemoryWarningBytes = 3ULL * 1024ULL * 1024ULL * 1024ULL;
 constexpr std::uint64_t kMemoryWarningClearBytes = 2800ULL * 1024ULL * 1024ULL;
-constexpr std::size_t kDefaultWorkingSetBudgetBytes = 512U * 1024U * 1024U;
+constexpr std::size_t kDefaultWorkingSetBudgetBytes = platform::DefaultTrackedMemoryBudget();
 enum class MemoryProfile { Economy, Balanced, Performance };
 struct MemoryProfileLimits {
     std::size_t cover_count;
