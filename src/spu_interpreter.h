@@ -34,8 +34,17 @@ public:
     std::uint64_t total_instructions() const noexcept { return totalInstructions_; }
 
     // Host-side channel injection. Values are consumed in FIFO order by RDCH.
-    void PushChannel(std::uint32_t channel, std::uint32_t value) {
-        channels_[channel & 127U].push_back(value);
+    bool TryPushChannel(std::uint32_t channel, std::uint32_t value) noexcept {
+        try {
+            channels_[channel & 127U].push_back(value);
+            return true;
+        } catch (...) {
+            return false;
+        }
+    }
+    // Compatibility wrapper for callers that do not need allocation status.
+    void PushChannel(std::uint32_t channel, std::uint32_t value) noexcept {
+        (void)TryPushChannel(channel, value);
     }
     std::size_t PendingChannelValues(std::uint32_t channel) const noexcept {
         return channels_[channel & 127U].size();
