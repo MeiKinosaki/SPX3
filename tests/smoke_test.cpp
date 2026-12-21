@@ -5,6 +5,7 @@
 #include "platform_target.h"
 #include "ps3_address_space.h"
 #include "ppu_interpreter.h"
+#include "lv2_runtime.h"
 #include "spu_state.h"
 #include "self_container.h"
 #include "rsx_command_processor.h"
@@ -1125,6 +1126,20 @@ int main() {
             }
         }
         if (spu.TryPushChannel(7U, 1U)) SPX3_TEST_FAIL();
+    }
+
+    // The LV2 runtime forwards host pressure to its shared guest address space.
+    {
+        spx3::memory::AddressSpace guest;
+        spx3::kernel::SyscallDispatcher services;
+        spx3::kernel::ProcessIdentity process{};
+        spx3::lv2::Runtime runtime(guest, services, process);
+        runtime.ApplyMemoryPressure(true);
+        if (!runtime.IsMemoryPressureActive() || !guest.IsMemoryPressureActive())
+            SPX3_TEST_FAIL();
+        runtime.ApplyMemoryPressure(false);
+        if (runtime.IsMemoryPressureActive() || guest.IsMemoryPressureActive())
+            SPX3_TEST_FAIL();
     }
 
     return EXIT_SUCCESS;
