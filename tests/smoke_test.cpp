@@ -1128,6 +1128,23 @@ int main() {
         if (spu.TryPushChannel(7U, 1U)) SPX3_TEST_FAIL();
     }
 
+    // Runtime SPU creation is capped at the six hardware execution units.
+    {
+        spx3::memory::AddressSpace guest;
+        spx3::spu::Runtime runtime(guest);
+        std::uint32_t ids[spx3::spu::kMaxRuntimeUnits]{};
+        for (std::size_t i = 0; i < spx3::spu::kMaxRuntimeUnits; ++i) {
+            ids[i] = runtime.CreateUnit("spu-test");
+            if (ids[i] == 0U) SPX3_TEST_FAIL();
+        }
+        if (runtime.UnitCount() != spx3::spu::kMaxRuntimeUnits ||
+            runtime.CreateUnit("overflow") != 0U)
+            SPX3_TEST_FAIL();
+        if (!runtime.DestroyUnit(ids[0]) || runtime.CreateUnit("replacement") == 0U ||
+            runtime.UnitCount() != spx3::spu::kMaxRuntimeUnits)
+            SPX3_TEST_FAIL();
+    }
+
     // The LV2 runtime forwards host pressure to its shared guest address space.
     {
         spx3::memory::AddressSpace guest;
