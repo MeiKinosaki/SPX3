@@ -134,6 +134,19 @@ public:
             const auto y = effectivePriorities.at(b);
             return x == y ? a < b : x < y;
         });
+        // Rotate each equal-priority group after the last thread that
+        // actually received a timeslice, preventing permanent ID-order bias.
+        for (std::size_t first = 0; first < order.size();) {
+            std::size_t last = first + 1U;
+            const auto priority = effectivePriorities.at(order[first]);
+            while (last < order.size() &&
+                   effectivePriorities.at(order[last]) == priority) ++last;
+            const auto previous = std::find(order.begin() + first, order.begin() + last,
+                                            lastScheduledThreadId_);
+            if (previous != order.begin() + last && previous + 1 != order.begin() + last)
+                std::rotate(order.begin() + first, previous + 1, order.begin() + last);
+            first = last;
+        }
         for (const auto id : order) {
             if (summary.instructions >= totalBudget) break;
             auto it = threads_.find(id);
@@ -142,6 +155,7 @@ public:
             if (thread.info.status != ThreadStatus::Ready &&
                 thread.info.status != ThreadStatus::Running) continue;
             currentThreadId_ = id;
+            lastScheduledThreadId_ = id;
             thread.info.status = ThreadStatus::Running;
             const auto budget = std::min(instructionBudgetPerThread,
                                          totalBudget - summary.instructions);
@@ -687,6 +701,7 @@ private:
     std::uint64_t nextThreadId_ = 1;
     std::uint64_t mainThreadId_ = 0;
     std::uint64_t currentThreadId_ = 0;
+    std::uint64_t lastScheduledThreadId_ = 0;
     std::uint64_t tick_ = 0;
     std::uint64_t nextMutexId_ = 1;
     std::map<std::uint64_t, MutexInfo> mutexes_;
