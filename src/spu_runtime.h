@@ -3,6 +3,7 @@
 #include "spu_interpreter.h"
 #include "spu_state.h"
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <map>
@@ -53,6 +54,7 @@ public:
             unit->info.entry = entry & ~3U;
             unit->state.set_pc(unit->info.entry);
             unit->cpu = std::make_unique<Interpreter>(unit->state, &memory_);
+            unit->cpu->ApplyMemoryPressure(memoryPressure_);
             const auto inserted = units_.emplace(id, std::move(unit));
             if (!inserted.second) return 0U;
         } catch (...) {
@@ -67,6 +69,14 @@ public:
     }
 
     void DestroyAll() noexcept { units_.clear(); }
+
+    // Apply host memory pressure to all existing SPUs; newly created units
+    // inherit the same state so their DMA queues cannot exceed the reduced cap.
+    void ApplyMemoryPressure(bool active) noexcept {
+        memoryPressure_ = active;
+        for (auto& item : units_) item.second->cpu->ApplyMemoryPressure(active);
+    }
+    bool IsMemoryPressureActive() const noexcept { return memoryPressure_; }
 
     bool LoadProgram(std::uint32_t id, std::uint32_t localStoreAddress,
                      const void* bytes, std::size_t size, std::uint32_t entry) noexcept {
@@ -121,18 +131,20 @@ public:
                    std::uint64_t totalBudget = 32768) noexcept {
         RunSummary summary{};
         if (units_.empty() || !perUnitBudget || !totalBudget) return summary;
-        std::vector<std::uint32_t> order;
-        order.reserve(units_.size());
+        // At most six hardware SPUs exist. Keep the scheduling order on the
+        // stack instead of allocating a temporary vector on every scheduler pass.
+        std::array<std::uint32_t, kMaxRuntimeUnits> order{};
+        std::size_t orderCount = 0;
         // Include channel-blocked units so their independent MFC queues
         // continue to make progress. Guest instruction execution remains parked.
         for (const auto& item : units_)
             if (item.second->info.active && !item.second->info.stopped &&
                 !item.second->faulted)
-                order.push_back(item.first);
-        if (order.empty()) return summary;
-        const std::size_t start = roundRobinCursor_ % order.size();
-        for (std::size_t n = 0; n < order.size() && summary.instructions < totalBudget; ++n) {
-            const auto id = order[(start + n) % order.size()];
+                order[orderCount++] = item.first;
+        if (orderCount == 0U) return summary;
+        const std::size_t start = roundRobinCursor_ % orderCount;
+        for (std::size_t n = 0; n < orderCount && summary.instructions < totalBudget; ++n) {
+            const auto id = order[(start + n) % orderCount];
             auto* unit = Find(id);
             if (!unit) continue;
             // MFC progresses even while the instruction stream is parked on
@@ -165,7 +177,7 @@ public:
                 unit->info.channelBlocked = true;
             }
         }
-        roundRobinCursor_ = (start + 1U) % order.size();
+        roundRobinCursor_ = (start + 1U) % orderCount;
         return summary;
     }
 
@@ -207,6 +219,7 @@ private:
     std::map<std::uint32_t, std::unique_ptr<Unit>> units_;
     std::uint32_t nextId_ = 1;
     std::size_t roundRobinCursor_ = 0;
+    bool memoryPressure_ = false;
 };
 
 } // namespace spx3::spu
