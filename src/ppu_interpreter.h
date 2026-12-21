@@ -293,7 +293,12 @@ public:
         return StepResult::Executed;
     }
     StepResult RaiseException(std::uint64_t vector, std::uint32_t syndrome = 0) noexcept {
-        state_.srr0 = state_.pc;
+        // Data-storage faults are raised by the instruction executor after
+        // Step() has advanced PC. SRR0 must identify the faulting instruction,
+        // not the following instruction. Instruction-fetch faults occur before
+        // PC advances and therefore retain the current PC.
+        state_.srr0 = (vector == 0x300U && state_.pc >= 4U)
+            ? state_.pc - 4U : state_.pc;
         state_.srr1 = state_.msr;
         state_.msr = 0;
         state_.dsisr = syndrome;
