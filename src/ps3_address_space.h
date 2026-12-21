@@ -17,7 +17,7 @@ public:
   {0x00000000ULL,256ULL*1024ULL*1024ULL,true,true},
   {0xC0000000ULL,256ULL*1024ULL*1024ULL,true,true},
   {0xE0000000ULL,256ULL*1024ULL,true,true}
- },std::size_t maxCommittedBytes=512U*1024U*1024U):regions_(std::move(regions)),maxPages_(maxCommittedBytes/kPageSize){}
+ },std::size_t maxCommittedBytes=512U*1024U*1024U):regions_(std::move(regions)),maxPages_(maxCommittedBytes/kPageSize),normalMaxPages_(maxPages_){}
  bool IsMapped(std::uint64_t address,std::size_t length,Access access) const noexcept {
   if(!length)return true;
   if(address>UINT64_MAX-(length-1))return false;
@@ -148,11 +148,22 @@ public:
  }
  std::size_t AllocationCount() const noexcept { return allocations_.size(); }
 
+ static constexpr std::size_t kPressureCommitBudgetBytes = 128U * 1024U * 1024U;
  bool SetMaximumCommittedBytes(std::size_t bytes) noexcept {
   if (bytes < CommittedBytes()) return false;
-  maxPages_ = bytes / kPageSize;
+  normalMaxPages_ = bytes / kPageSize;
+  maxPages_ = memoryPressure_
+      ? std::max(pages_.size(), std::min(normalMaxPages_, kPressureCommitBudgetBytes / kPageSize))
+      : normalMaxPages_;
   return true;
  }
+ void ApplyMemoryPressure(bool active) noexcept {
+  memoryPressure_ = active;
+  maxPages_ = active
+      ? std::max(pages_.size(), std::min(normalMaxPages_, kPressureCommitBudgetBytes / kPageSize))
+      : normalMaxPages_;
+ }
+ bool IsMemoryPressureActive() const noexcept { return memoryPressure_; }
  std::size_t CommittedPageCount()const noexcept{return pages_.size();}
  std::size_t CommittedBytes()const noexcept{return pages_.size()*kPageSize;}
  std::size_t MaximumCommittedBytes()const noexcept{return maxPages_*kPageSize;}
@@ -161,6 +172,8 @@ private:
  std::vector<Region> regions_;
  std::unordered_map<std::uint64_t,std::array<std::uint8_t,kPageSize>> pages_;
  std::size_t maxPages_;
+ std::size_t normalMaxPages_;
+ bool memoryPressure_ = false;
  std::map<std::uint64_t,std::uint64_t> allocations_;
  std::vector<std::pair<std::uint64_t,std::uint64_t>> reservedRanges_;
 };
