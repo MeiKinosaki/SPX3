@@ -33,10 +33,19 @@ public:
     std::uint32_t stop_code() const noexcept { return stopCode_; }
     std::uint64_t total_instructions() const noexcept { return totalInstructions_; }
 
+    // Bound host-fed channel queues so a stalled guest cannot grow memory forever.
+    static constexpr std::size_t kMaxQueuedWordsPerChannel = 1024U;
+    static constexpr std::size_t kMaxQueuedChannelWords = 4096U;
+    static constexpr std::size_t kMaxQueuedOutboundWords = 4096U;
+
     // Host-side channel injection. Values are consumed in FIFO order by RDCH.
     bool TryPushChannel(std::uint32_t channel, std::uint32_t value) noexcept {
+        auto& queue = channels_[channel & 127U];
+        if (queue.size() >= kMaxQueuedWordsPerChannel ||
+            queuedChannelWords_ >= kMaxQueuedChannelWords) return false;
         try {
-            channels_[channel & 127U].push_back(value);
+            queue.push_back(value);
+            ++queuedChannelWords_;
             return true;
         } catch (...) {
             return false;
@@ -231,10 +240,15 @@ public:
                 dmaTagStatus_ = completedDmaTags_ & mfcTagMask_;
             }
             return true;
-        default:
-            try { outboundChannels_[channel & 127U].push_back(value); }
+        default: {
+            auto& queue = outboundChannels_[channel & 127U];
+            if (queue.size() >= kMaxQueuedWordsPerChannel ||
+                queuedOutboundWords_ >= kMaxQueuedOutboundWords) return false;
+            try { queue.push_back(value); }
             catch (...) { return false; }
+            ++queuedOutboundWords_;
             return true;
+        }
         }
     }
 
@@ -428,6 +442,7 @@ public:
                 if (queue.empty()) return StepResult::ChannelBlocked;
                 SetSplatWord(rt, queue.front());
                 queue.pop_front();
+                if (queuedChannelWords_) --queuedChannelWords_;
             }
             break;
         }
@@ -489,7 +504,9 @@ public:
     bool TakeOutboundChannel(std::uint32_t channel, std::uint32_t& value) noexcept {
         auto& queue = outboundChannels_[channel & 127U];
         if (queue.empty()) return false;
-        value = queue.front(); queue.pop_front(); return true;
+        value = queue.front(); queue.pop_front();
+        if (queuedOutboundWords_) --queuedOutboundWords_;
+        return true;
     }
     void Resume() noexcept { stopped_ = false; halted_ = false; stopCode_ = 0; }
 
@@ -552,6 +569,8 @@ private:
     std::array<std::deque<std::uint32_t>, 128> channels_{};
     std::array<std::deque<std::uint32_t>, 128> outboundChannels_{};
     std::deque<DmaCommand> dmaQueue_{};
+    std::size_t queuedChannelWords_ = 0;
+    std::size_t queuedOutboundWords_ = 0;
     std::uint32_t mfcLsa_ = 0, mfcEah_ = 0, mfcEal_ = 0, mfcSize_ = 0;
     std::uint32_t mfcTagId_ = 0, mfcTagMask_ = 0, dmaTagStatus_ = 0, completedDmaTags_ = 0;
     std::uint32_t mfcTagUpdateMode_ = kMfcTagUpdateImmediate;
