@@ -677,7 +677,7 @@ int main() {
         const std::uint32_t cmpwi = (11U << 26) | (3U << 16) | 5U;
         const std::uint32_t bcEq = (16U << 26) | (12U << 21) | (2U << 16) | 8U;
         if (!cpu.Write32(0, cmpwi) || !cpu.Write32(4, bcEq) ||
-            !cpu.Write32(8, 0xFFFFFFFFU) || !cpu.Write32(12, 0xFFFFFFFFU)) SPX3_TEST_FAIL();
+            !cpu.Write32(8, 0xFFFFFFFFU) || !cpu.Write32(12, 0xFC000002U)) SPX3_TEST_FAIL();
         cpu.state().gpr[3] = 5;
         if (cpu.Step() != spx3::ppu::StepResult::Executed) SPX3_TEST_FAIL();
         if (((cpu.state().cr >> 28) & 0xFU) != 0x2U) SPX3_TEST_FAIL();
