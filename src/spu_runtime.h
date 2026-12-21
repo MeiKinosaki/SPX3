@@ -12,6 +12,9 @@
 
 namespace spx3::spu {
 
+// The retail Cell exposes six usable SPU/SPE execution units.
+constexpr std::size_t kMaxRuntimeUnits = 6U;
+
 // Process-owned SPU execution domain. Each SPU has an independent 256 KiB
 // local store, register file, channel queues and instruction stream.
 class Runtime {
@@ -37,15 +40,25 @@ public:
 
     explicit Runtime(memory::AddressSpace& memory) noexcept : memory_(memory) {}
 
+    // Return 0 when all six hardware SPUs are occupied or allocation fails.
+    // This prevents malformed guest requests from creating unbounded 256 KiB
+    // local stores and interpreter/channel state on low-memory hosts.
     std::uint32_t CreateUnit(const std::string& name, std::uint32_t entry = 0) {
-        const std::uint32_t id = nextId_++;
-        auto unit = std::make_unique<Unit>();
-        unit->info.id = id;
-        unit->info.name = name;
-        unit->info.entry = entry & ~3U;
-        unit->state.set_pc(unit->info.entry);
-        unit->cpu = std::make_unique<Interpreter>(unit->state, &memory_);
-        units_.emplace(id, std::move(unit));
+        if (units_.size() >= kMaxRuntimeUnits || nextId_ == 0U) return 0U;
+        const std::uint32_t id = nextId_;
+        try {
+            auto unit = std::make_unique<Unit>();
+            unit->info.id = id;
+            unit->info.name = name;
+            unit->info.entry = entry & ~3U;
+            unit->state.set_pc(unit->info.entry);
+            unit->cpu = std::make_unique<Interpreter>(unit->state, &memory_);
+            const auto inserted = units_.emplace(id, std::move(unit));
+            if (!inserted.second) return 0U;
+        } catch (...) {
+            return 0U;
+        }
+        ++nextId_;
         return id;
     }
 
