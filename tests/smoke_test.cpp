@@ -121,6 +121,20 @@ int main() {
     if (spx3::platform::DefaultTrackedMemoryBudget(4ULL * 1024ULL * 1024ULL * 1024ULL) != 192U * 1024U * 1024U) SPX3_TEST_FAIL();
     if (spx3::platform::DefaultTrackedMemoryBudget(8ULL * 1024ULL * 1024ULL * 1024ULL) != 512U * 1024U * 1024U) SPX3_TEST_FAIL();
 
+    // Adaptive pressure response reduces transient I/O and cache work with hysteresis.
+    {
+        using namespace spx3::memory;
+        const auto normal = LimitsForRuntime(MemoryProfile::Balanced, false);
+        const auto pressured = LimitsForRuntime(MemoryProfile::Balanced, true);
+        if (normal.defer_background_work || !pressured.defer_background_work) SPX3_TEST_FAIL();
+        if (pressured.cover_count != 8U || pressured.iso_read_bytes != 1U * 1024U * 1024U ||
+            pressured.io_chunk_bytes != 64U * 1024U) SPX3_TEST_FAIL();
+        if (UpdateMemoryPressureHysteresis(false, kMemoryPressureEnterBytes - 1)) SPX3_TEST_FAIL();
+        if (!UpdateMemoryPressureHysteresis(false, kMemoryPressureEnterBytes)) SPX3_TEST_FAIL();
+        if (!UpdateMemoryPressureHysteresis(true, kMemoryPressureExitBytes + 1)) SPX3_TEST_FAIL();
+        if (UpdateMemoryPressureHysteresis(true, kMemoryPressureExitBytes)) SPX3_TEST_FAIL();
+    }
+
     // Low-memory policy boundaries and overflow-safe image dimension checks.
     if (!spx3::memory::IsWithinLimit(spx3::memory::kMaxIsoReadBytes, spx3::memory::kMaxIsoReadBytes)) SPX3_TEST_FAIL();
     if (spx3::memory::IsWithinLimit(spx3::memory::kMaxIsoReadBytes + 1, spx3::memory::kMaxIsoReadBytes)) SPX3_TEST_FAIL();
