@@ -114,11 +114,9 @@ void UpdateMemoryStatus() {
     wchar_t status[192]{};
     g_memory_pressure_active = spx3::memory::UpdateMemoryPressureHysteresis(
         g_memory_pressure_active, static_cast<std::uint64_t>(counters.WorkingSetSize));
-    const auto adaptive = spx3::memory::LimitsForRuntime(g_memory_profile, g_memory_pressure_active);
     swprintf_s(status, L"SPX3 v0.1b | RAM: %llu MiB | Pico: %llu MiB | %s",
         static_cast<unsigned long long>(usedMiB), static_cast<unsigned long long>(peakMiB),
         g_memory_pressure_active ? L"Proteção de memória ativa: caches e leituras reduzidos" : L"Emulação indisponível");
-    (void)adaptive;
     SetWindowTextW(g_status, status);
 }
 void SetLibraryView(bool grid) {
