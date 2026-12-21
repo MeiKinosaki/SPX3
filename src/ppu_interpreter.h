@@ -684,6 +684,21 @@ public:
                 state_.gpr[rt] = condition ? sourceA : state_.gpr[rb];
                 return StepResult::Executed;
             }
+            if (xo == 19U) { // mfcr: copy the complete condition register to a GPR
+                state_.gpr[rt] = state_.cr;
+                return StepResult::Executed;
+            }
+            if (xo == 144U) { // mtcrf: write only CR fields selected by FXM
+                const std::uint32_t fieldMask = (op >> 12U) & 0xFFU;
+                const std::uint32_t source = static_cast<std::uint32_t>(state_.gpr[rt]);
+                for (unsigned field = 0; field < 8U; ++field) {
+                    if ((fieldMask & (1U << (7U - field))) == 0U) continue;
+                    const unsigned shift = 28U - field * 4U;
+                    const std::uint32_t mask = 0xFU << shift;
+                    state_.cr = (state_.cr & ~mask) | (source & mask);
+                }
+                return StepResult::Executed;
+            }
             if (xo == 20U) { // lwarx: reserve one aligned 32-bit guest word
                 const std::uint64_t address = (ra ? state_.gpr[ra] : 0U) + state_.gpr[rb];
                 std::uint32_t value = 0;
