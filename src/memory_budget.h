@@ -44,6 +44,31 @@ public:
 private: std::size_t budget_,current_=0,peak_=0,allocations_=0; bool exceeded_=false;
 };
 
+
+constexpr std::size_t kPressureIsoReadBytes = 1U * 1024U * 1024U;
+constexpr std::size_t kPressureIoChunkBytes = 64U * 1024U;
+constexpr std::size_t kCriticalCoverCacheLimit = 8U;
+struct AdaptiveMemoryLimits {
+    std::size_t cover_count;
+    std::size_t iso_read_bytes;
+    std::size_t io_chunk_bytes;
+    bool defer_background_work;
+};
+constexpr AdaptiveMemoryLimits LimitsForRuntime(MemoryProfile profile, bool memoryPressure) noexcept {
+    const auto base = LimitsForProfile(profile);
+    return memoryPressure
+        ? AdaptiveMemoryLimits{kCriticalCoverCacheLimit, kPressureIsoReadBytes,
+                               kPressureIoChunkBytes, true}
+        : AdaptiveMemoryLimits{base.cover_count, base.iso_read_bytes,
+                               base.io_chunk_bytes, false};
+}
+constexpr std::uint64_t kMemoryPressureEnterBytes = 1536ULL * 1024ULL * 1024ULL;
+constexpr std::uint64_t kMemoryPressureExitBytes = 1280ULL * 1024ULL * 1024ULL;
+constexpr bool UpdateMemoryPressureHysteresis(bool active, std::uint64_t workingSetBytes) noexcept {
+    return active ? workingSetBytes > kMemoryPressureExitBytes
+                  : workingSetBytes >= kMemoryPressureEnterBytes;
+}
+
 constexpr std::size_t CoverCountLimitForProfile(MemoryProfile profile, bool memoryPressure) noexcept {
     const std::size_t configured = LimitsForProfile(profile).cover_count;
     return memoryPressure ? (configured < kPressureCoverCacheLimit ? configured : kPressureCoverCacheLimit) : configured;
