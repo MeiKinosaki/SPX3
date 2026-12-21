@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <cmath>
 #include <cstring>
+#include <limits>
 #include <vector>
 #include "ps3_address_space.h"
 
@@ -33,7 +34,30 @@ struct State {
 enum class StepResult { Executed, Halted, InvalidInstruction, MemoryFault, Exception };
 class Interpreter {
 public:
-    explicit Interpreter(std::size_t memorySize) : memory_(memorySize, 0) {}
+    static constexpr std::size_t kDefaultStandaloneMemoryBudgetBytes = 256U * 1024U * 1024U;
+    explicit Interpreter(std::size_t memorySize) noexcept {
+        (void)TryResizeMemory(memorySize);
+    }
+    Interpreter(std::size_t memorySize, std::size_t memoryBudgetBytes) noexcept
+        : memoryBudgetBytes_(memoryBudgetBytes) {
+        (void)TryResizeMemory(memorySize);
+    }
+    bool SetMemoryBudgetBytes(std::size_t bytes) noexcept {
+        if (memory_.size() > bytes) return false;
+        memoryBudgetBytes_ = bytes;
+        return true;
+    }
+    std::size_t MemoryBudgetBytes() const noexcept { return memoryBudgetBytes_; }
+    bool TryResizeMemory(std::size_t bytes) noexcept {
+        if (bytes > memoryBudgetBytes_) return false;
+        try {
+            std::vector<std::uint8_t> replacement(bytes, 0);
+            memory_.swap(replacement);
+        } catch (...) {
+            return false;
+        }
+        return true;
+    }
     explicit Interpreter(memory::AddressSpace& addressSpace) noexcept : addressSpace_(&addressSpace) {}
     State& state() noexcept { return state_; }
     const State& state() const noexcept { return state_; }
@@ -1270,6 +1294,7 @@ public:
 private:
     State state_{};
     std::vector<std::uint8_t> memory_;
+    std::size_t memoryBudgetBytes_ = kDefaultStandaloneMemoryBudgetBytes;
     memory::AddressSpace* addressSpace_ = nullptr;
     SyscallHandler syscallHandler_ = nullptr;
     void* syscallContext_ = nullptr;
