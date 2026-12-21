@@ -49,6 +49,11 @@ public:
         return processor_.Submit(words);
     }
 
+    // Submit mapped or caller-owned FIFO storage without constructing a vector.
+    Result Submit(const std::uint32_t* words, std::size_t wordCount) noexcept {
+        return processor_.Submit(words, wordCount);
+    }
+
     std::uint32_t ReadMethod(std::uint32_t method) const noexcept {
         return state_.Read(method);
     }
