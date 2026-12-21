@@ -227,3 +227,14 @@ The separate port roadmap is documented in [docs/PLATFORM_PORTS.md](docs/PLATFOR
 - iOS needs an Apple/Xcode application target and signing on macOS.
 
 No Xbox 360, ARM64, Android, or iOS binary is produced by this first packaging step. Game execution remains unproven.
+
+
+## Windows x64 low-end PC target
+
+The Windows x64 build now has an explicit generic CPU baseline and a low-memory Release profile:
+- MSVC x64 uses the normal x64/SSE2 baseline; the build does not enable `/arch:AVX` or `/arch:AVX2`.
+- GCC/Clang Windows x64 builds use `-march=x86-64 -mtune=generic`, avoiding AVX/AVX2 and host-specific instruction selection.
+- `SPX3_LOW_MEMORY_DEFAULT=ON` is enabled in the Windows CI workflows. Release builds favor smaller code with `/O1` on MSVC and `-Os` on GCC/Clang.
+- The Windows frontend already starts with the Economy memory profile; its conservative limits include a 256 MiB tracked budget, 4 MiB maximum ISO read, and a smaller cover cache.
+
+Target audience: older Intel/AMD x86-64 PCs, including systems with 4 GiB RAM or less. This is a compatibility and resource-budget target, not a guarantee of playable PS3 performance on low-end hardware. The CI build still needs to complete successfully before the package is considered validated.
