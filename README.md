@@ -1,3 +1,4 @@
+- Expanded `src/ppu_interpreter.h` with `dcbz` using the Cell PPU's 128-byte cache-block size, plus host sequentially-consistent fences for `sync` and `eieio`. `dcbz` validates the complete aligned block before zeroing guest memory and raises a data-storage exception on an unmapped destination. The fence instructions preserve host ordering but do not model Cell cache-coherency, DMA visibility, or device-specific ordering; the PPU remains partial. No build, tests, or game boot are claimed.
 # SPX3
 
 **Development milestone: v0.9b — 26% overall progress**
