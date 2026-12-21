@@ -8,6 +8,7 @@
 #include "spu_state.h"
 #include "self_container.h"
 #include "rsx_command_processor.h"
+#include "rsx_software_renderer.h"
 #include "performance_settings.h"
 #include "game_format.h"
 #include "graphics_backend.h"
@@ -120,6 +121,20 @@ int main() {
     if (spx3::platform::CpuArchitectureName(spx3::platform::CpuArchitecture::Arm64)[0] != 'A') SPX3_TEST_FAIL();
     if (spx3::platform::DefaultTrackedMemoryBudget(4ULL * 1024ULL * 1024ULL * 1024ULL) != 192U * 1024U * 1024U) SPX3_TEST_FAIL();
     if (spx3::platform::DefaultTrackedMemoryBudget(8ULL * 1024ULL * 1024ULL * 1024ULL) != 512U * 1024U * 1024U) SPX3_TEST_FAIL();
+
+    // RSX software framebuffer allocations obey a conservative host-memory budget.
+    {
+        spx3::rsx::SoftwareRenderer renderer;
+        if (renderer.MemoryBudgetBytes() != spx3::rsx::SoftwareRenderer::kDefaultFramebufferBudgetBytes) SPX3_TEST_FAIL();
+        if (!renderer.Resize(1280, 720)) SPX3_TEST_FAIL();
+        const auto oldPixels = renderer.PixelCount();
+        if (renderer.Resize(4096, 4096) || renderer.PixelCount() != oldPixels ||
+            renderer.Width() != 1280 || renderer.Height() != 720) SPX3_TEST_FAIL();
+        if (renderer.SetMemoryBudgetBytes(1024U * 1024U)) SPX3_TEST_FAIL();
+        spx3::rsx::SoftwareRenderer small(8U * 1024U * 1024U);
+        if (!small.Resize(1024, 1024) || small.Resize(1280, 720)) SPX3_TEST_FAIL();
+        if (small.Width() != 1024 || small.Height() != 1024) SPX3_TEST_FAIL();
+    }
 
     // Adaptive pressure response reduces transient I/O and cache work with hysteresis.
     {
