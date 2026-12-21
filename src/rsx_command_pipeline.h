@@ -5,6 +5,7 @@
 
 #include "rsx_command_processor.h"
 #include "rsx_method_state.h"
+#include "rsx_software_renderer.h"
 
 namespace spx3::rsx {
 
@@ -18,6 +19,27 @@ public:
     CommandPipeline() noexcept {
         processor_.SetMethodWriteHandler(&MethodState::OnMethodWrite, &state_);
     }
+
+    // Explicit frontend access for bring-up and UI presentation. RSX FIFO
+    // methods are not yet translated into draw calls automatically.
+    bool ResizeFramebuffer(std::uint32_t width, std::uint32_t height) noexcept {
+        return renderer_.Resize(width, height);
+    }
+
+    void ClearFramebuffer(float r, float g, float b, float a = 1.0f,
+                          float depth = 1.0f) noexcept {
+        renderer_.Clear(r, g, b, a, depth);
+    }
+
+    bool DrawSoftwareTriangle(const SoftwareRenderer::Vertex& a,
+                              const SoftwareRenderer::Vertex& b,
+                              const SoftwareRenderer::Vertex& c,
+                              bool depthTest = true, bool depthWrite = true,
+                              bool alphaBlend = false) noexcept {
+        return renderer_.DrawTriangle(a, b, c, depthTest, depthWrite, alphaBlend);
+    }
+
+    const SoftwareRenderer& Renderer() const noexcept { return renderer_; }
 
     Result Submit(const std::vector<std::uint32_t>& words) noexcept {
         return processor_.Submit(words);
@@ -68,6 +90,7 @@ public:
 private:
     MethodState state_{};
     CommandProcessor processor_{};
+    SoftwareRenderer renderer_{};
 };
 
 } // namespace spx3::rsx
