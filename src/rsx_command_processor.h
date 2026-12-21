@@ -25,8 +25,15 @@ public:
     }
 
     Result Submit(const std::vector<std::uint32_t>& words) noexcept {
+        return Submit(words.data(), words.size());
+    }
+
+    // Pointer/count entry point avoids requiring callers to build a temporary
+    // vector for command streams already stored in a bounded or mapped buffer.
+    Result Submit(const std::uint32_t* words, std::size_t wordCount) noexcept {
+        if (wordCount != 0U && !words) return Result::InvalidMethod;
         std::size_t cursor = 0;
-        while (cursor < words.size() || pendingCount_ != 0) {
+        while (cursor < wordCount || pendingCount_ != 0) {
             if (pendingCount_ == 0) {
                 const std::uint32_t header = words[cursor++];
                 // Bit 31 selects a FIFO control-flow packet (jump/call), not a
@@ -41,7 +48,7 @@ public:
             }
 
             const std::size_t needed = pendingExpected_ - pendingCount_;
-            const std::size_t available = words.size() - cursor;
+            const std::size_t available = wordCount - cursor;
             const std::size_t copied = needed < available ? needed : available;
             for (std::size_t i = 0; i < copied; ++i)
                 pending_[pendingCount_ + i] = words[cursor + i];
