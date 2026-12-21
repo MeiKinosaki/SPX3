@@ -239,6 +239,7 @@ private:
         std::uint64_t exitValue = 0;
         std::uint64_t joinTarget = 0;
         std::uint64_t joinerId = 0;
+        std::uint64_t waitingMutexId = 0;
     };
 
     static bool DispatchSyscall(ppu::State& state, void* opaque) noexcept {
@@ -315,6 +316,19 @@ private:
         return true;
     }
 
+    bool MutexWaitWouldDeadlock(std::uint64_t waiterId, std::uint64_t ownerId) const noexcept {
+        std::uint64_t current = ownerId;
+        for (std::size_t depth = 0; depth <= threads_.size(); ++depth) {
+            if (current == waiterId) return true;
+            const auto thread = threads_.find(current);
+            if (thread == threads_.end() || thread->second->waitingMutexId == 0U) return false;
+            const auto mutex = mutexes_.find(thread->second->waitingMutexId);
+            if (mutex == mutexes_.end() || mutex->second.owner == 0U) return false;
+            current = mutex->second.owner;
+        }
+        return true;
+    }
+
     bool MutexLock(ppu::State& state, std::uint64_t callerId, bool tryOnly) noexcept {
         const auto it = mutexes_.find(state.gpr[3]);
         if (it == mutexes_.end()) {
@@ -335,6 +349,10 @@ private:
             state.gpr[3] = kernel::kCellEbusy;
             return true;
         }
+        if (MutexWaitWouldDeadlock(callerId, mutex.owner)) {
+            state.gpr[3] = 0x80010008ULL; // CELL_EDEADLK
+            return true;
+        }
         auto thread = threads_.find(callerId);
         if (thread == threads_.end()) {
             state.gpr[3] = kernel::kCellEinval;
@@ -348,6 +366,7 @@ private:
                 return true;
             }
         }
+        thread->second->waitingMutexId = mutex.id;
         thread->second->blockRequested = true;
         state.halted = true;
         return true;
@@ -369,6 +388,7 @@ private:
                 thread->second->info.status == ThreadStatus::Exited ||
                 thread->second->info.status == ThreadStatus::Detached) continue;
             mutex.owner = next;
+            thread->second->waitingMutexId = 0;
             thread->second->cpu->state().gpr[3] = 0;
             thread->second->cpu->state().halted = false;
             thread->second->info.status = ThreadStatus::Ready;
@@ -379,6 +399,8 @@ private:
     }
 
     void ReleaseOwnedMutexes(std::uint64_t threadId) noexcept {
+        const auto exiting = threads_.find(threadId);
+        if (exiting != threads_.end()) exiting->second->waitingMutexId = 0;
         for (auto& item : mutexes_) {
             auto& mutex = item.second;
             if (mutex.owner != threadId) {
@@ -395,6 +417,7 @@ private:
                     waiter->second->info.status == ThreadStatus::Exited ||
                     waiter->second->info.status == ThreadStatus::Detached) continue;
                 mutex.owner = next;
+                waiter->second->waitingMutexId = 0;
                 waiter->second->cpu->state().gpr[3] = 0;
                 waiter->second->cpu->state().halted = false;
                 waiter->second->info.status = ThreadStatus::Ready;
