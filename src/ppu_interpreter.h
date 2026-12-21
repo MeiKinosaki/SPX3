@@ -577,6 +577,13 @@ public:
         }
         case 19: {
             const unsigned xo = (op >> 1) & 1023U;
+            if (xo == 15U) { // isel: select a GPR source using one CR bit
+                const unsigned conditionBit = (op >> 6U) & 31U;
+                const bool condition = ((state_.cr >> (31U - conditionBit)) & 1U) != 0U;
+                const std::uint64_t sourceA = ra == 0U ? 0U : state_.gpr[ra];
+                state_.gpr[rt] = condition ? sourceA : state_.gpr[rb];
+                return StepResult::Executed;
+            }
             if (xo == 50U) { // rfi: privileged return from interrupt
                 // MSR[PR] is bit 14 in architectural MSR numbering.
                 constexpr std::uint64_t kMsrProblemState = 1ULL << (63U - 14U);
