@@ -175,6 +175,27 @@ int main() {
             !renderer.Resize(1600U, 900U)) SPX3_TEST_FAIL();
     }
 
+    // Adaptive PPU limits reduce future guest-memory commitment without discarding live pages.
+    {
+        spx3::memory::AddressSpace guest({}, 256U * 1024U * 1024U);
+        spx3::ppu::Interpreter cpu(guest);
+        cpu.ApplyMemoryPressure(true);
+        if (!cpu.IsMemoryPressureActive() || !guest.IsMemoryPressureActive() ||
+            guest.MaximumCommittedBytes() != spx3::memory::AddressSpace::kPressureCommitBudgetBytes)
+            SPX3_TEST_FAIL();
+        cpu.ApplyMemoryPressure(false);
+        if (cpu.IsMemoryPressureActive() || guest.IsMemoryPressureActive() ||
+            guest.MaximumCommittedBytes() != 256U * 1024U * 1024U) SPX3_TEST_FAIL();
+    }
+    {
+        spx3::ppu::Interpreter cpu(16U, 128U * 1024U * 1024U);
+        cpu.ApplyMemoryPressure(true);
+        if (cpu.MemoryBudgetBytes() != spx3::ppu::Interpreter::kPressureStandaloneMemoryBudgetBytes ||
+            cpu.TryResizeMemory(65U * 1024U * 1024U)) SPX3_TEST_FAIL();
+        cpu.ApplyMemoryPressure(false);
+        if (cpu.MemoryBudgetBytes() != 128U * 1024U * 1024U) SPX3_TEST_FAIL();
+    }
+
     // Adaptive pressure response reduces transient I/O and cache work with hysteresis.
     {
         using namespace spx3::memory;
