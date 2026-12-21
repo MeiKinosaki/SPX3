@@ -344,8 +344,15 @@ private:
 
     bool MutexDestroy(ppu::State& state) noexcept {
         const auto it = mutexes_.find(state.gpr[3]);
-        if (it == mutexes_.end() || it->second.owner || !it->second.waiters.empty()) {
+        if (it == mutexes_.end()) {
             state.gpr[3] = kernel::kCellEinval;
+            return true;
+        }
+        // A valid mutex that is still owned or has waiters is busy, not an
+        // invalid handle. Keep it registered so blocked threads retain a
+        // consistent synchronization object.
+        if (it->second.owner != 0U || !it->second.waiters.empty()) {
+            state.gpr[3] = kernel::kCellEbusy;
             return true;
         }
         mutexes_.erase(it);
