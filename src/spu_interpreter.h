@@ -2,6 +2,7 @@
 #include "ps3_address_space.h"
 #include "spu_state.h"
 #include <algorithm>
+#include <atomic>
 #include <array>
 #include <cstdint>
 #include <deque>
@@ -267,7 +268,11 @@ public:
             state_.set_pc(next);
             ++totalInstructions_;
             return StepResult::Stopped;
-        case 0x001: case 0x002: case 0x003: case 0x201: // LNOP/SYNC/DSYNC/NOP
+        case 0x001: case 0x201: // LNOP / NOP
+            break;
+        case 0x002: // SYNC: order prior and subsequent storage operations.
+        case 0x003: // DSYNC: data-storage ordering barrier.
+            std::atomic_thread_fence(std::memory_order_seq_cst);
             break;
         case 0x204: // IL
             SetSplatWord(rt, static_cast<std::uint32_t>(SignExtend(instruction >> 7U, 16)));
