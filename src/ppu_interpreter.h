@@ -684,6 +684,18 @@ public:
                 state_.gpr[rt] = condition ? sourceA : state_.gpr[rb];
                 return StepResult::Executed;
             }
+            if (xo == 512U) { // mcrxr: move XER summary bits into a CR field and clear them
+                const unsigned field = (op >> 23U) & 7U;
+                const unsigned shift = 28U - field * 4U;
+                const std::uint32_t xerMask = (1U << 31U) | (1U << 30U) | (1U << 29U);
+                const std::uint32_t nibble =
+                    ((state_.xer >> 28U) & 0x8U) |
+                    ((state_.xer >> 28U) & 0x4U) |
+                    ((state_.xer >> 28U) & 0x2U);
+                state_.cr = (state_.cr & ~(0xFU << shift)) | (nibble << shift);
+                state_.xer &= ~xerMask;
+                return StepResult::Executed;
+            }
             if (xo == 19U) { // mfcr: copy the complete condition register to a GPR
                 state_.gpr[rt] = state_.cr;
                 return StepResult::Executed;
