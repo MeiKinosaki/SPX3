@@ -1,3 +1,5 @@
+- LV2 mutex destruction now distinguishes an unknown mutex handle (`CELL_EINVAL`) from a valid mutex that is still owned or has waiters (`CELL_EBUSY`). A busy mutex remains registered, preserving its ownership and waiter state.
+
 - SPU MFC GET/PUT transfers now use a fixed 16 KiB stack scratch buffer (the architectural command-size cap) instead of allocating a temporary `std::vector` for each DMA. This bounds transient host memory and removes per-command heap allocation; it does not change DMA timing or coherence semantics.
 - RSX `CommandProcessor` now provides `AttachMethodState()`/`DetachMethodState()` to connect validated FIFO method writes directly to the renderer-facing `MethodState` dirty-register mirror through the existing callback. The caller must keep the attached state alive until detached. This creates the software state bridge, not automatic draw-call or shader execution.
 
