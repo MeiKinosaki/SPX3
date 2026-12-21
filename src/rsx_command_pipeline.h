@@ -26,6 +26,10 @@ public:
         return renderer_.Resize(width, height);
     }
 
+    void ApplyMemoryPressure(bool active) noexcept {
+        renderer_.ApplyMemoryPressure(active);
+    }
+
     void ClearFramebuffer(float r, float g, float b, float a = 1.0f,
                           float depth = 1.0f) noexcept {
         renderer_.Clear(r, g, b, a, depth);
