@@ -130,7 +130,7 @@ private:
     static std::uint32_t Blend(std::uint32_t src, std::uint32_t dst) noexcept {
         const std::uint32_t alpha = src >> 24U;
         const std::uint32_t inverse = 255U - alpha;
-        const auto mix = [alpha, inverse](unsigned shift) noexcept {
+        const auto mix = [alpha, inverse, src, dst](unsigned shift) noexcept {
             const std::uint32_t s = (src >> shift) & 0xffU;
             const std::uint32_t d = (dst >> shift) & 0xffU;
             return (s * alpha + d * inverse + 127U) / 255U;
