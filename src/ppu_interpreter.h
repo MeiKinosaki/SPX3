@@ -1,5 +1,6 @@
 #pragma once
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <cmath>
@@ -679,6 +680,30 @@ public:
                 else ok=Write16(address,static_cast<std::uint16_t>(state_.gpr[rt]));
                 if (!ok) { state_.dar=address; return RaiseException(0x300,0x42000000U); }
                 if (update) state_.gpr[ra]=address;
+                return StepResult::Executed;
+            }
+            if (xo == 1014U) { // dcbz: zero the aligned 128-byte Cell PPU cache block
+                const std::uint64_t effectiveAddress = (ra ? state_.gpr[ra] : 0U) + state_.gpr[rb];
+                constexpr std::uint64_t kPpuCacheLineBytes = 128U;
+                const std::uint64_t blockAddress = effectiveAddress & ~(kPpuCacheLineBytes - 1U);
+                if (!CanWriteRange(blockAddress, static_cast<std::size_t>(kPpuCacheLineBytes))) {
+                    state_.dar = effectiveAddress;
+                    return RaiseException(0x300U, 0x42000000U);
+                }
+                for (std::uint64_t offset = 0; offset < kPpuCacheLineBytes; ++offset) {
+                    if (!Write8(blockAddress + offset, 0U)) {
+                        state_.dar = effectiveAddress;
+                        return RaiseException(0x300U, 0x42000000U);
+                    }
+                }
+                return StepResult::Executed;
+            }
+            if (xo == 598U) { // sync
+                std::atomic_thread_fence(std::memory_order_seq_cst);
+                return StepResult::Executed;
+            }
+            if (xo == 854U) { // eieio
+                std::atomic_thread_fence(std::memory_order_seq_cst);
                 return StepResult::Executed;
             }
             if (xo == 19U) { state_.gpr[rt] = state_.cr; return StepResult::Executed; } // mfcr
