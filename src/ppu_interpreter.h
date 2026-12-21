@@ -562,7 +562,11 @@ public:
         }
         case 19: {
             const unsigned xo = (op >> 1) & 1023U;
-            if (xo == 50U) { // rfi: restore machine state and resume at SRR0
+            if (xo == 50U) { // rfi: privileged return from interrupt
+                // MSR[PR] is bit 14 in architectural MSR numbering.
+                constexpr std::uint64_t kMsrProblemState = 1ULL << (63U - 14U);
+                if (state_.msr & kMsrProblemState)
+                    return RaiseExceptionAt(0x700U, 0U, current);
                 state_.msr = state_.srr1;
                 state_.pc = state_.srr0;
                 return StepResult::Executed;
