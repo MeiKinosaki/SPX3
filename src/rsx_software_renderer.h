@@ -56,16 +56,20 @@ public:
         const float area = Edge(a.x, a.y, b.x, b.y, c.x, c.y);
         if (std::fabs(area) < 1.0e-8f) return true;
 
-        const float minX = std::min({a.x, b.x, c.x});
-        const float maxX = std::max({a.x, b.x, c.x});
-        const float minY = std::min({a.y, b.y, c.y});
-        const float maxY = std::max({a.y, b.y, c.y});
-        const int x0 = std::max(0, static_cast<int>(std::floor(minX)));
-        const int y0 = std::max(0, static_cast<int>(std::floor(minY)));
-        const int x1 = std::min(static_cast<int>(width_) - 1,
-                                static_cast<int>(std::ceil(maxX)));
-        const int y1 = std::min(static_cast<int>(height_) - 1,
-                                static_cast<int>(std::ceil(maxY)));
+        // Clip in floating point before integer conversion. Guest-provided
+        // coordinates can be finite yet far outside the host int range.
+        const float minX = Clamp(std::min({a.x, b.x, c.x}), 0.0f,
+                                 static_cast<float>(width_ - 1U));
+        const float maxX = Clamp(std::max({a.x, b.x, c.x}), 0.0f,
+                                 static_cast<float>(width_ - 1U));
+        const float minY = Clamp(std::min({a.y, b.y, c.y}), 0.0f,
+                                 static_cast<float>(height_ - 1U));
+        const float maxY = Clamp(std::max({a.y, b.y, c.y}), 0.0f,
+                                 static_cast<float>(height_ - 1U));
+        const int x0 = static_cast<int>(std::floor(minX));
+        const int y0 = static_cast<int>(std::floor(minY));
+        const int x1 = static_cast<int>(std::ceil(maxX));
+        const int y1 = static_cast<int>(std::ceil(maxY));
         if (x0 > x1 || y0 > y1) return true;
 
         const float inverseArea = 1.0f / area;
