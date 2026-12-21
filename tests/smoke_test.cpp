@@ -135,6 +135,21 @@ int main() {
         spx3::rsx::SoftwareRenderer small(8U * 1024U * 1024U);
         if (!small.Resize(1024, 1024) || small.Resize(1440, 900)) SPX3_TEST_FAIL();
         if (small.Width() != 1024 || small.Height() != 1024) SPX3_TEST_FAIL();
+
+        // Release oversized framebuffers during pressure and recover afterwards.
+        spx3::rsx::SoftwareRenderer pressureRenderer;
+        if (!pressureRenderer.Resize(1920, 1080)) SPX3_TEST_FAIL();
+        pressureRenderer.ApplyMemoryPressure(true);
+        if (!pressureRenderer.IsMemoryPressureActive() ||
+            pressureRenderer.MemoryBudgetBytes() != spx3::rsx::SoftwareRenderer::kPressureFramebufferBudgetBytes ||
+            pressureRenderer.PixelCount() != 0U ||
+            pressureRenderer.Width() != 0U || pressureRenderer.Height() != 0U)
+            SPX3_TEST_FAIL();
+        pressureRenderer.ApplyMemoryPressure(false);
+        if (pressureRenderer.IsMemoryPressureActive() ||
+            pressureRenderer.MemoryBudgetBytes() != spx3::rsx::SoftwareRenderer::kDefaultFramebufferBudgetBytes ||
+            !pressureRenderer.Resize(1920, 1080))
+            SPX3_TEST_FAIL();
     }
 
     // PPU standalone memory growth is bounded and failed growth is non-destructive.
