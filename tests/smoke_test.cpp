@@ -2,6 +2,7 @@
 #include "ps3_iso.h"
 #include "ps3_iso_metadata.h"
 #include "memory_budget.h"
+#include "platform_target.h"
 #include "ps3_address_space.h"
 #include "ppu_interpreter.h"
 #include "spu_state.h"
@@ -112,6 +113,13 @@ int main() {
         if (rejected.status != spx3::loader::SelfParseStatus::RetailEncrypted)
             SPX3_TEST_FAIL();
     }
+
+    // Compile-time platform abstraction invariants.
+    if (spx3::platform::HasX86AvxBaseline()) SPX3_TEST_FAIL();
+    if (spx3::platform::OperatingSystemName(spx3::platform::OperatingSystem::Android)[0] != 'A') SPX3_TEST_FAIL();
+    if (spx3::platform::CpuArchitectureName(spx3::platform::CpuArchitecture::Arm64)[0] != 'A') SPX3_TEST_FAIL();
+    if (spx3::platform::DefaultTrackedMemoryBudget(4ULL * 1024ULL * 1024ULL * 1024ULL) != 192U * 1024U * 1024U) SPX3_TEST_FAIL();
+    if (spx3::platform::DefaultTrackedMemoryBudget(8ULL * 1024ULL * 1024ULL * 1024ULL) != 512U * 1024U * 1024U) SPX3_TEST_FAIL();
 
     // Low-memory policy boundaries and overflow-safe image dimension checks.
     if (!spx3::memory::IsWithinLimit(spx3::memory::kMaxIsoReadBytes, spx3::memory::kMaxIsoReadBytes)) SPX3_TEST_FAIL();
