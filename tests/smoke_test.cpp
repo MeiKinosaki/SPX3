@@ -164,7 +164,8 @@ int main() {
 
     // PPU guest address-space page commitment obeys a runtime-adjustable cap.
     {
-        spx3::memory::AddressSpace guest({}, 2U * spx3::memory::AddressSpace::kPageSize);
+        spx3::memory::AddressSpace guest({{0x00000000ULL, 256ULL * 1024ULL * 1024ULL, true, true}},
+            2U * spx3::memory::AddressSpace::kPageSize);
         const std::uint8_t value = 0xA5U;
         if (!guest.Write(0x1000U, &value, 1U) ||
             !guest.Write(0x2000U, &value, 1U) ||
