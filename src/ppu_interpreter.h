@@ -292,13 +292,9 @@ public:
         state_.fpr[frt] = value;
         return StepResult::Executed;
     }
-    StepResult RaiseException(std::uint64_t vector, std::uint32_t syndrome = 0) noexcept {
-        // Data-storage faults are raised by the instruction executor after
-        // Step() has advanced PC. SRR0 must identify the faulting instruction,
-        // not the following instruction. Instruction-fetch faults occur before
-        // PC advances and therefore retain the current PC.
-        state_.srr0 = (vector == 0x300U && state_.pc >= 4U)
-            ? state_.pc - 4U : state_.pc;
+    StepResult RaiseExceptionAt(std::uint64_t vector, std::uint32_t syndrome,
+                                std::uint64_t savedPc) noexcept {
+        state_.srr0 = savedPc;
         state_.srr1 = state_.msr;
         state_.msr = 0;
         state_.dsisr = syndrome;
@@ -306,10 +302,21 @@ public:
         state_.pc = vector;
         return StepResult::Exception;
     }
+    StepResult RaiseException(std::uint64_t vector, std::uint32_t syndrome = 0) noexcept {
+        // Data-storage exceptions are raised after the current instruction has
+        // advanced PC; save the instruction address. Other exceptions preserve
+        // the current PC (notably instruction-fetch and system-call boundaries).
+        const std::uint64_t savedPc = vector == 0x300U && state_.pc >= 4U
+            ? state_.pc - 4U : state_.pc;
+        return RaiseExceptionAt(vector, syndrome, savedPc);
+    }
     StepResult Step() noexcept {
         if (state_.halted) return StepResult::Halted;
         std::uint32_t op = 0;
-        if (!Read32(state_.pc, op)) { state_.dar = state_.pc; return RaiseException(0x300, 0x40000000U); }
+        if (!Read32(state_.pc, op)) {
+            state_.dar = state_.pc;
+            return RaiseExceptionAt(0x300, 0x40000000U, state_.pc);
+        }
         const std::uint64_t current = state_.pc;
         state_.pc += 4;
         const unsigned primary = op >> 26;
