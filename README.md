@@ -1,3 +1,5 @@
+- PPU opcode coverage now recognizes `dcbst`, `dcbf`, `dcbtst`, `dcbt`, and `icbi`. They are modeled as no-ops because this interpreter currently has no guest-visible CPU cache; instruction fetches and data accesses use the coherent backing-memory model. This is not a cache-coherence or timing implementation.
+
 - LV2 mutex destruction now distinguishes an unknown mutex handle (`CELL_EINVAL`) from a valid mutex that is still owned or has waiters (`CELL_EBUSY`). A busy mutex remains registered, preserving its ownership and waiter state.
 
 - SPU MFC GET/PUT transfers now use a fixed 16 KiB stack scratch buffer (the architectural command-size cap) instead of allocating a temporary `std::vector` for each DMA. This bounds transient host memory and removes per-command heap allocation; it does not change DMA timing or coherence semantics.
