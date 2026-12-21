@@ -45,6 +45,7 @@ public:
         mutexes_.clear();
         nextMutexId_ = 1;
         nextThreadId_ = 1;
+        lastScheduledThreadId_ = 0;
         tick_ = 0;
         auto thread = std::make_unique<Thread>();
         thread->info.id = nextThreadId_++;
