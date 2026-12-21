@@ -148,6 +148,11 @@ public:
  }
  std::size_t AllocationCount() const noexcept { return allocations_.size(); }
 
+ bool SetMaximumCommittedBytes(std::size_t bytes) noexcept {
+  if (bytes < CommittedBytes()) return false;
+  maxPages_ = bytes / kPageSize;
+  return true;
+ }
  std::size_t CommittedPageCount()const noexcept{return pages_.size();}
  std::size_t CommittedBytes()const noexcept{return pages_.size()*kPageSize;}
  std::size_t MaximumCommittedBytes()const noexcept{return maxPages_*kPageSize;}
