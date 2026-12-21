@@ -684,6 +684,12 @@ public:
                 state_.gpr[rt] = condition ? sourceA : state_.gpr[rb];
                 return StepResult::Executed;
             }
+            // The interpreter has no modeled CPU data/instruction cache.
+            // These cache-management and prefetch operations therefore have
+            // no guest-visible effect in the coherent backing-memory model.
+            if (xo == 54U || xo == 86U || xo == 246U || xo == 278U || xo == 982U) {
+                return StepResult::Executed; // dcbst, dcbf, dcbtst, dcbt, icbi
+            }
             if (xo == 512U) { // mcrxr: move XER summary bits into a CR field and clear them
                 const unsigned field = (op >> 23U) & 7U;
                 const unsigned shift = 28U - field * 4U;
