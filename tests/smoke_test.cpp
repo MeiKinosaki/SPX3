@@ -136,6 +136,45 @@ int main() {
         if (small.Width() != 1024 || small.Height() != 1024) SPX3_TEST_FAIL();
     }
 
+    // PPU standalone memory growth is bounded and failed growth is non-destructive.
+    {
+        spx3::ppu::Interpreter cpu(16U, 32U);
+        cpu.memory()[0] = 0x5AU;
+        if (cpu.MemoryBudgetBytes() != 32U || cpu.TryResizeMemory(64U) ||
+            cpu.memory().size() != 16U || cpu.memory()[0] != 0x5AU) SPX3_TEST_FAIL();
+        if (!cpu.TryResizeMemory(32U) || cpu.memory().size() != 32U) SPX3_TEST_FAIL();
+        if (cpu.SetMemoryBudgetBytes(16U)) SPX3_TEST_FAIL();
+    }
+
+    // PPU guest address-space page commitment obeys a runtime-adjustable cap.
+    {
+        spx3::memory::AddressSpace guest({}, 2U * spx3::memory::AddressSpace::kPageSize);
+        const std::uint8_t value = 0xA5U;
+        if (!guest.Write(0x1000U, &value, 1U) ||
+            !guest.Write(0x2000U, &value, 1U) ||
+            guest.Write(0x3000U, &value, 1U) ||
+            guest.CommittedBytes() != 2U * spx3::memory::AddressSpace::kPageSize)
+            SPX3_TEST_FAIL();
+        if (guest.SetMaximumCommittedBytes(spx3::memory::AddressSpace::kPageSize) ||
+            !guest.SetMaximumCommittedBytes(2U * spx3::memory::AddressSpace::kPageSize))
+            SPX3_TEST_FAIL();
+    }
+
+    // RSX releases a framebuffer that exceeds the emergency pressure budget.
+    {
+        spx3::rsx::SoftwareRenderer renderer;
+        if (!renderer.Resize(1600U, 900U) || renderer.PixelCount() == 0U) SPX3_TEST_FAIL();
+        renderer.ApplyMemoryPressure(true);
+        if (!renderer.IsMemoryPressureActive() || renderer.PixelCount() != 0U ||
+            renderer.Width() != 0U || renderer.MemoryBudgetBytes() !=
+                spx3::rsx::SoftwareRenderer::kPressureFramebufferBudgetBytes)
+            SPX3_TEST_FAIL();
+        renderer.ApplyMemoryPressure(false);
+        if (renderer.IsMemoryPressureActive() || renderer.MemoryBudgetBytes() !=
+                spx3::rsx::SoftwareRenderer::kDefaultFramebufferBudgetBytes ||
+            !renderer.Resize(1600U, 900U)) SPX3_TEST_FAIL();
+    }
+
     // Adaptive pressure response reduces transient I/O and cache work with hysteresis.
     {
         using namespace spx3::memory;
