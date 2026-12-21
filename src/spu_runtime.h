@@ -110,9 +110,11 @@ public:
         if (units_.empty() || !perUnitBudget || !totalBudget) return summary;
         std::vector<std::uint32_t> order;
         order.reserve(units_.size());
+        // Include channel-blocked units so their independent MFC queues
+        // continue to make progress. Guest instruction execution remains parked.
         for (const auto& item : units_)
             if (item.second->info.active && !item.second->info.stopped &&
-                !item.second->info.channelBlocked && !item.second->faulted)
+                !item.second->faulted)
                 order.push_back(item.first);
         if (order.empty()) return summary;
         const std::size_t start = roundRobinCursor_ % order.size();
@@ -120,12 +122,18 @@ public:
             const auto id = order[(start + n) % order.size()];
             auto* unit = Find(id);
             if (!unit) continue;
+            // MFC progresses even while the instruction stream is parked on
+            // an empty inbound channel. A completed DMA may satisfy a tag-status
+            // read, so make the unit runnable again for its next scheduler pass.
+            const std::uint32_t dmaProcessed = unit->cpu->ProcessDma(16U);
+            summary.dmaCommandsProcessed += dmaProcessed;
+            summary.dmaFaults += unit->cpu->DmaFaultCount();
+            if (unit->info.channelBlocked) {
+                if (dmaProcessed != 0U) unit->info.channelBlocked = false;
+                if (unit->info.channelBlocked) continue;
+            }
             const auto budget = std::min(perUnitBudget, totalBudget - summary.instructions);
             const auto result = unit->cpu->Run(budget);
-            // MFC command queues progress independently of guest instruction
-            // execution, including when an SPU is waiting on a channel read.
-            summary.dmaCommandsProcessed += unit->cpu->ProcessDma(16U);
-            summary.dmaFaults += unit->cpu->DmaFaultCount();
             summary.instructions += result.instructions;
             unit->info.instructions += result.instructions;
             ++summary.unitsScheduled;
