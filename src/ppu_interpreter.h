@@ -757,6 +757,7 @@ public:
             if (xo == 26U) { // cntlzw
                 const std::uint32_t v=static_cast<std::uint32_t>(state_.gpr[rt]);
                 state_.gpr[ra]=CountLeadingZeros32(v);
+                if (op & 1U) SetCrField(0, state_.gpr[ra], 0, true);
                 return StepResult::Executed;
             }
             if (xo == 122U) { // popcntb: count set bits independently in each byte
@@ -801,11 +802,12 @@ public:
             if (xo == 58U) { // cntlzd
                 const std::uint64_t v=state_.gpr[rt];
                 state_.gpr[ra]=CountLeadingZeros64(v);
+                if (op & 1U) SetCrField(0, state_.gpr[ra], 0, true);
                 return StepResult::Executed;
             }
-            if (xo == 922U) { state_.gpr[ra]=static_cast<std::uint64_t>(static_cast<std::int64_t>(static_cast<std::int16_t>(state_.gpr[rt]))); return StepResult::Executed; } // extsh
-            if (xo == 954U) { state_.gpr[ra]=static_cast<std::uint64_t>(static_cast<std::int64_t>(static_cast<std::int8_t>(state_.gpr[rt]))); return StepResult::Executed; } // extsb
-            if (xo == 986U) { state_.gpr[ra]=static_cast<std::uint64_t>(static_cast<std::int64_t>(static_cast<std::int32_t>(state_.gpr[rt]))); return StepResult::Executed; } // extsw
+            if (xo == 922U) { state_.gpr[ra]=static_cast<std::uint64_t>(static_cast<std::int64_t>(static_cast<std::int16_t>(state_.gpr[rt]))); if (op & 1U) SetCrField(0, state_.gpr[ra], 0, true); return StepResult::Executed; } // extsh
+            if (xo == 954U) { state_.gpr[ra]=static_cast<std::uint64_t>(static_cast<std::int64_t>(static_cast<std::int8_t>(state_.gpr[rt]))); if (op & 1U) SetCrField(0, state_.gpr[ra], 0, true); return StepResult::Executed; } // extsb
+            if (xo == 986U) { state_.gpr[ra]=static_cast<std::uint64_t>(static_cast<std::int64_t>(static_cast<std::int32_t>(state_.gpr[rt]))); if (op & 1U) SetCrField(0, state_.gpr[ra], 0, true); return StepResult::Executed; } // extsw
             if (xo == 27U) { // sld: any high shift bit makes the result zero
                 const std::uint64_t amount = state_.gpr[rb];
                 state_.gpr[ra] = (amount & ~std::uint64_t(63U)) ? 0U : state_.gpr[rt] << amount;
