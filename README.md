@@ -25,6 +25,11 @@
 
 **Development milestone: v0.9b — 26% overall progress**
 
+
+### Proteção adaptativa de memória
+
+O frontend Windows monitora o working set do processo e ativa a proteção adaptativa ao atingir 768 MiB; ela só é desativada após cair para 640 MiB. Sob pressão, o limite de leitura ISO cai para 1 MiB por operação e a política reduz os limites previstos para cache de capas e blocos de I/O. A política também sinaliza que tarefas em segundo plano devem ser adiadas. Isso reduz picos de alocação, mas não garante ausência de travamentos nem substitui a conclusão de um gerenciador global de memória. A integração atual cobre a detecção no frontend Windows e o limite de leitura ISO; a poda efetiva de todos os caches e o adiamento de todas as tarefas em segundo plano ainda precisam ser conectados.
+
 ## v0.9b milestone — 26%
 - PPU interpreter: added indexed floating-point memory instructions `lfsx`, `lfsux`, `lfdx`, `lfdux`, `stfsx`, `stfsux`, `stfdx`, and `stfdux` (primary opcode 31, XO 535/567/599/631/663/695/727/759). The implementation handles single-precision conversion, double-precision bit preservation, update-form base-register rules, effective-address alignment, and storage/alignment faults. FPSCR exception behavior and full floating-point status semantics remain incomplete. No build, tests, or game boot are claimed.
 - PPU interpreter: added indexed byte-reversed memory operations `lwbrx`, `lhbrx`, `stwbrx`, and `sthbrx` (primary opcode 31, XO 534/790/662/918). The handlers compute indexed effective addresses, enforce natural alignment, reverse the transferred byte order, and distinguish alignment exceptions from data-storage faults. This extends PPC memory instruction coverage but does not imply full PPC64/Cell compatibility. No build, tests, or game boot are claimed.
