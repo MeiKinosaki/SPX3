@@ -124,6 +124,11 @@ void UpdateMemoryStatus() {
               static_cast<std::uint64_t>(counters.WorkingSetSize), availablePhysical)
         : spx3::memory::UpdateMemoryPressureHysteresis(g_memory_pressure_active,
               static_cast<std::uint64_t>(counters.WorkingSetSize));
+    // Apply the policy to the live guest memory and execution contexts, not
+    // only to library caches. Reapplying also covers PPU threads created later.
+    g_guest_memory.ApplyMemoryPressure(g_memory_pressure_active);
+    g_ppu.ApplyMemoryPressure(g_memory_pressure_active);
+    if (g_lv2_runtime) g_lv2_runtime->ApplyMemoryPressure(g_memory_pressure_active);
     if (g_memory_pressure_active && !wasUnderPressure && g_cover_images) {
         // Release decoded cover bitmaps immediately; list rows remain intact and can be reloaded later.
         ImageList_RemoveAll(g_cover_images);
