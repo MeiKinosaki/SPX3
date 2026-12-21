@@ -22,6 +22,7 @@ public:
         std::uint32_t entry = 0;
         bool active = false;
         bool stopped = false;
+        bool channelBlocked = false;
         std::uint32_t stopCode = 0;
         std::uint64_t instructions = 0;
     };
@@ -66,6 +67,7 @@ public:
         unit->cpu->Resume();
         unit->info.active = true;
         unit->info.stopped = false;
+        unit->info.channelBlocked = false;
         unit->faulted = false;
         unit->info.stopCode = 0;
         return true;
@@ -93,6 +95,7 @@ public:
         if (!unit) return false;
         unit->cpu->PushChannel(channel, value);
         unit->info.active = true;
+        unit->info.channelBlocked = false;
         return true;
     }
     bool ReadOutboundChannel(std::uint32_t id, std::uint32_t channel,
@@ -108,7 +111,8 @@ public:
         std::vector<std::uint32_t> order;
         order.reserve(units_.size());
         for (const auto& item : units_)
-            if (item.second->info.active && !item.second->info.stopped && !item.second->faulted)
+            if (item.second->info.active && !item.second->info.stopped &&
+                !item.second->info.channelBlocked && !item.second->faulted)
                 order.push_back(item.first);
         if (order.empty()) return summary;
         const std::size_t start = roundRobinCursor_ % order.size();
@@ -134,8 +138,8 @@ public:
                 unit->faulted = true;
                 ++summary.faultedUnits;
             } else if (result.reason == RunStop::ChannelBlocked) {
-                // Keep the context runnable: an external mailbox/channel
-                // write can satisfy the blocked read on the next scheduler pass.
+                // Park the context until an inbound channel write arrives.
+                unit->info.channelBlocked = true;
             }
         }
         roundRobinCursor_ = (start + 1U) % order.size();
