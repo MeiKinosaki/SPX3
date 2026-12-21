@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <vector>
+#include "rsx_method_state.h"
 
 namespace spx3::rsx {
 
@@ -22,6 +23,16 @@ public:
     void SetMethodWriteHandler(MethodWriteHandler handler, void* context = nullptr) noexcept {
         writeHandler_ = handler;
         writeContext_ = context;
+    }
+
+    // Directly mirror validated FIFO writes into the renderer-facing method
+    // state. The caller owns the MethodState lifetime and must detach it before
+    // destroying that object.
+    void AttachMethodState(MethodState& state) noexcept {
+        SetMethodWriteHandler(&MethodState::OnMethodWrite, &state);
+    }
+    void DetachMethodState() noexcept {
+        SetMethodWriteHandler(nullptr, nullptr);
     }
 
     Result Submit(const std::vector<std::uint32_t>& words) noexcept {
