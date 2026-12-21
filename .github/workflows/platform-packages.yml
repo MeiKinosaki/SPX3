@@ -25,7 +25,12 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Configure
+      - name: Configure Windows x64 (generic CPU baseline, no AVX/AVX2)
+        if: runner.os == 'Windows'
+        run: cmake -S . -B build -A x64 -DSPX3_BUILD_TESTS=ON -DSPX3_LOW_MEMORY_DEFAULT=ON -DCMAKE_BUILD_TYPE=Release
+
+      - name: Configure Linux x64
+        if: runner.os == 'Linux'
         run: cmake -S . -B build -DSPX3_BUILD_TESTS=ON -DSPX3_LOW_MEMORY_DEFAULT=ON -DCMAKE_BUILD_TYPE=Release
 
       - name: Build
