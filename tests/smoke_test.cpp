@@ -427,7 +427,7 @@ int main() {
         if (!put(16, (32U << 26) | (6U << 21) | 64U)) SPX3_TEST_FAIL(); // lwz r6,64(0)
         if (!put(20, 0x48000008U)) SPX3_TEST_FAIL(); // b +8
         if (!put(24, 0xFFFFFFFFU)) SPX3_TEST_FAIL(); // skipped illegal word
-        if (!put(28, 0xFFFFFFFFU)) SPX3_TEST_FAIL();
+        if (!put(28, 0xFC000002U)) SPX3_TEST_FAIL(); // unsupported floating-point XO
         for (int n=0;n<6;++n) if (cpu.Step()!=spx3::ppu::StepResult::Executed) SPX3_TEST_FAIL();
         if (cpu.state().gpr[3]!=5 || cpu.state().gpr[4]!=7 || cpu.state().gpr[5]!=12 || cpu.state().gpr[6]!=12) SPX3_TEST_FAIL();
         if (cpu.state().pc!=28) SPX3_TEST_FAIL();
