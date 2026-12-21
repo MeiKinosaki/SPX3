@@ -285,8 +285,11 @@ HBITMAP LoadCoverBitmap(const std::wstring& path) {
     hr = decoder->GetFrame(0, &frame);
     UINT sourceWidth = 0, sourceHeight = 0;
     if (SUCCEEDED(hr)) hr = frame->GetSize(&sourceWidth, &sourceHeight);
+    const std::uint64_t sourcePixels = static_cast<std::uint64_t>(sourceWidth) * sourceHeight;
+    const std::uint64_t maxSourcePixels = g_memory_pressure_active
+        ? 4ULL * 1024ULL * 1024ULL : spx3::memory::kMaxCoverSourcePixels;
     if (SUCCEEDED(hr) && (sourceWidth == 0 || sourceHeight == 0 ||
-        !spx3::memory::IsSafeImageSize(sourceWidth, sourceHeight))) hr = E_INVALIDARG;
+        sourcePixels > maxSourcePixels)) hr = E_INVALIDARG;
     UINT width = 0, height = 0;
     if (SUCCEEDED(hr)) {
         const double scale = std::min(static_cast<double>(kCoverWidth) / sourceWidth,
@@ -450,7 +453,8 @@ bool DownloadCoverForSelectedGame() {
 
 
 int FindCoverImage(const std::wstring& gamePath, const std::wstring& serial) {
-    if (!g_cover_images) return 0;
+    // Do not start image decoding while system or process memory is constrained.
+    if (!g_cover_images || g_memory_pressure_active) return 0;
     PROCESS_MEMORY_COUNTERS_EX memory{};
     memory.cb = sizeof(memory);
     std::size_t cacheLimit = spx3::memory::kMaxCachedCoverBitmaps;
