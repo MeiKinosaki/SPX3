@@ -2,6 +2,9 @@
 
 #include <cstddef>
 #include <cstdint>
+#if defined(__APPLE__)
+#include <TargetConditionals.h>
+#endif
 
 namespace spx3::platform {
 
@@ -14,7 +17,7 @@ enum class CpuArchitecture : std::uint8_t { X86_64, X86, Arm64, Arm32, PowerPC, 
 inline constexpr OperatingSystem kOperatingSystem = OperatingSystem::Xbox360;
 #elif defined(__ANDROID__)
 inline constexpr OperatingSystem kOperatingSystem = OperatingSystem::Android;
-#elif defined(__APPLE__) && defined(TARGET_OS_IPHONE)
+#elif defined(__APPLE__) && defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE
 inline constexpr OperatingSystem kOperatingSystem = OperatingSystem::IOS;
 #elif defined(_WIN32)
 inline constexpr OperatingSystem kOperatingSystem = OperatingSystem::Windows;
