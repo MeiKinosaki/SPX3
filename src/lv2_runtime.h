@@ -558,6 +558,19 @@ private:
         state.gpr[3] = 0;
         return true;
     }
+    bool ThreadJoinWouldDeadlock(std::uint64_t callerId, std::uint64_t targetId) const noexcept {
+        std::uint64_t current = targetId;
+        for (std::size_t depth = 0; depth <= threads_.size(); ++depth) {
+            if (current == callerId) return true;
+            const auto thread = threads_.find(current);
+            if (thread == threads_.end() || thread->second->joinTarget == 0U)
+                return false;
+            current = thread->second->joinTarget;
+        }
+        // A pre-existing cycle is also unsafe to extend.
+        return true;
+    }
+
     bool ThreadJoin(ppu::State& state, std::uint64_t callerId) noexcept {
         const auto targetId = state.gpr[3];
         const auto output = state.gpr[4];
@@ -567,6 +580,11 @@ private:
             target->second->detached || target->second->joinerId != 0 ||
             !memory_.IsMapped(output, 8, memory::Access::Write)) {
             state.gpr[3] = kernel::kCellEinval; return true;
+        }
+        if (target->second->info.status != ThreadStatus::Exited &&
+            ThreadJoinWouldDeadlock(callerId, targetId)) {
+            state.gpr[3] = 0x80010008ULL; // CELL_EDEADLK
+            return true;
         }
         target->second->joinerId = callerId;
         if (target->second->info.status != ThreadStatus::Exited) {
