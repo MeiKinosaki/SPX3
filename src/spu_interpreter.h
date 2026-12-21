@@ -88,6 +88,13 @@ public:
         std::uint32_t size = 0;
         std::uint32_t opcode = 0;
     };
+    static constexpr std::size_t kMaxPendingDmaCommands = 16U;
+    static constexpr std::size_t kPressurePendingDmaCommands = 4U;
+    void ApplyMemoryPressure(bool active) noexcept { memoryPressure_ = active; }
+    bool IsMemoryPressureActive() const noexcept { return memoryPressure_; }
+    std::size_t DmaQueueLimit() const noexcept {
+        return memoryPressure_ ? kPressurePendingDmaCommands : kMaxPendingDmaCommands;
+    }
     std::size_t PendingDmaCommands() const noexcept { return dmaQueue_.size(); }
     std::uint32_t CompletedDmaTags() const noexcept { return completedDmaTags_; }
     std::uint32_t DmaTagStatus() const noexcept { return dmaTagStatus_; }
@@ -105,7 +112,7 @@ public:
     // exhaustion, or allocation failure leave the existing queue unchanged.
     bool EnqueueDmaList(const std::vector<DmaListElement>& elements) noexcept {
         if (elements.empty() || mfcTagId_ >= 32U ||
-            elements.size() > 16U - dmaQueue_.size()) return false;
+            elements.size() > DmaQueueLimit() - dmaQueue_.size()) return false;
         for (const auto& element : elements) {
             if ((element.opcode != kMfcGet && element.opcode != kMfcPut) ||
                 !AlignedDma(element.localStoreAddress, element.effectiveAddress,
@@ -135,7 +142,7 @@ public:
         if ((opcode != kMfcGetList && opcode != kMfcPutList) ||
             mfcTagId_ >= 32U || mfcSize_ == 0U || mfcSize_ > 2048U ||
             (mfcEal_ & 7U) != 0U ||
-            mfcSize_ > 16U - dmaQueue_.size()) return false;
+            mfcSize_ > DmaQueueLimit() - dmaQueue_.size()) return false;
 
         const std::size_t count = mfcSize_;
         std::vector<DmaListElement> elements;
@@ -177,7 +184,7 @@ public:
 
     bool EnqueueDma(std::uint32_t opcode) noexcept {
         if ((opcode != kMfcGet && opcode != kMfcPut) ||
-            dmaQueue_.size() >= 16U || mfcSize_ == 0 || mfcTagId_ >= 32U) return false;
+            dmaQueue_.size() >= DmaQueueLimit() || mfcSize_ == 0 || mfcTagId_ >= 32U) return false;
         DmaCommand command{mfcLsa_, (std::uint64_t(mfcEah_) << 32U) | mfcEal_,
                            mfcSize_, mfcTagId_, opcode};
         if (!AlignedDma(command.localStoreAddress, command.effectiveAddress, command.size))
@@ -576,6 +583,7 @@ private:
     std::uint32_t mfcTagUpdateMode_ = kMfcTagUpdateImmediate;
     std::uint32_t dmaFaultCount_ = 0;
     std::uint32_t failedDmaTags_ = 0;
+    bool memoryPressure_ = false;
     bool stopped_ = false;
     bool halted_ = false;
     std::uint32_t stopCode_ = 0;
