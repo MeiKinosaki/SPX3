@@ -127,7 +127,9 @@ public:
             // read, so make the unit runnable again for its next scheduler pass.
             const std::uint32_t dmaProcessed = unit->cpu->ProcessDma(16U);
             summary.dmaCommandsProcessed += dmaProcessed;
-            summary.dmaFaults += unit->cpu->DmaFaultCount();
+            const std::uint32_t dmaFaultsNow = unit->cpu->DmaFaultCount();
+            summary.dmaFaults += dmaFaultsNow - unit->reportedDmaFaults;
+            unit->reportedDmaFaults = dmaFaultsNow;
             if (unit->info.channelBlocked) {
                 if (dmaProcessed != 0U) unit->info.channelBlocked = false;
                 if (unit->info.channelBlocked) continue;
@@ -176,6 +178,7 @@ private:
         UnitInfo info;
         State state;
         std::unique_ptr<Interpreter> cpu;
+        std::uint32_t reportedDmaFaults = 0;
         bool faulted = false;
     };
     Unit* Find(std::uint32_t id) noexcept {
