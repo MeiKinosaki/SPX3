@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <utility>
 #include <map>
 #include <unordered_map>
@@ -30,8 +31,19 @@ public:
  bool Read(std::uint64_t address,void* destination,std::size_t length) const noexcept {
   if(!destination&&length)return false;
   if(!IsMapped(address,length,Access::Read))return false;
-  auto*out=static_cast<std::uint8_t*>(destination);
-  for(std::size_t i=0;i<length;++i){const auto a=address+i;const auto p=pages_.find(a/kPageSize);out[i]=p==pages_.end()?0:p->second[static_cast<std::size_t>(a%kPageSize)];}
+  auto* out = static_cast<std::uint8_t*>(destination);
+  std::size_t remaining = length;
+  std::uint64_t current = address;
+  while (remaining != 0U) {
+   const auto pageOffset = static_cast<std::size_t>(current % kPageSize);
+   const auto chunk = std::min(remaining, kPageSize - pageOffset);
+   const auto page = pages_.find(current / kPageSize);
+   if (page == pages_.end()) std::memset(out, 0, chunk);
+   else std::memcpy(out, page->second.data() + pageOffset, chunk);
+   out += chunk;
+   current += chunk;
+   remaining -= chunk;
+  }
   return true;
  }
  bool Write(std::uint64_t address,const void* source,std::size_t length) noexcept {
@@ -49,8 +61,19 @@ public:
   if(missing.size()>maxPages_ || pages_.size()>maxPages_-missing.size())return false;
   try { for(const auto page:missing)pages_.try_emplace(page); }
   catch (...) { for(const auto page:missing)pages_.erase(page); return false; }
-  const auto*in=static_cast<const std::uint8_t*>(source);
-  for(std::size_t i=0;i<length;++i){const auto a=address+i;pages_.find(a/kPageSize)->second[static_cast<std::size_t>(a%kPageSize)]=in[i];}
+  const auto* in = static_cast<const std::uint8_t*>(source);
+  std::size_t remaining = length;
+  std::uint64_t current = address;
+  while (remaining != 0U) {
+   const auto pageOffset = static_cast<std::size_t>(current % kPageSize);
+   const auto chunk = std::min(remaining, kPageSize - pageOffset);
+   auto page = pages_.find(current / kPageSize);
+   if (page == pages_.end()) return false; // All pages were committed above.
+   std::memcpy(page->second.data() + pageOffset, in, chunk);
+   in += chunk;
+   current += chunk;
+   remaining -= chunk;
+  }
   return true;
  }
  bool Read64(std::uint64_t a,std::uint64_t&v)const noexcept{
