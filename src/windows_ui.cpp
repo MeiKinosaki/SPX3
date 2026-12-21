@@ -113,8 +113,17 @@ void UpdateMemoryStatus() {
     const SIZE_T peakMiB = counters.PeakWorkingSetSize / (1024U * 1024U);
     wchar_t status[192]{};
     const bool wasUnderPressure = g_memory_pressure_active;
-    g_memory_pressure_active = spx3::memory::UpdateMemoryPressureHysteresis(
-        g_memory_pressure_active, static_cast<std::uint64_t>(counters.WorkingSetSize));
+    MEMORYSTATUSEX systemMemory{};
+    systemMemory.dwLength = sizeof(systemMemory);
+    const bool hasSystemMemory = GlobalMemoryStatusEx(&systemMemory) != FALSE;
+    const std::uint64_t availablePhysical = hasSystemMemory
+        ? static_cast<std::uint64_t>(systemMemory.ullAvailPhys)
+        : (std::numeric_limits<std::uint64_t>::max)();
+    g_memory_pressure_active = hasSystemMemory
+        ? spx3::memory::UpdateMemoryPressureFromSystem(g_memory_pressure_active,
+              static_cast<std::uint64_t>(counters.WorkingSetSize), availablePhysical)
+        : spx3::memory::UpdateMemoryPressureHysteresis(g_memory_pressure_active,
+              static_cast<std::uint64_t>(counters.WorkingSetSize));
     if (g_memory_pressure_active && !wasUnderPressure && g_cover_images) {
         // Release decoded cover bitmaps immediately; list rows remain intact and can be reloaded later.
         ImageList_RemoveAll(g_cover_images);
@@ -125,7 +134,11 @@ void UpdateMemoryStatus() {
     }
     swprintf_s(status, L"SPX3 v0.1b | RAM: %llu MiB | Pico: %llu MiB | %s",
         static_cast<unsigned long long>(usedMiB), static_cast<unsigned long long>(peakMiB),
-        g_memory_pressure_active ? L"Proteção de memória ativa: caches e leituras reduzidos" : L"Emulação indisponível");
+        g_memory_pressure_active
+            ? (hasSystemMemory && availablePhysical <= spx3::memory::kAvailableMemoryPressureEnterBytes
+                ? L"RAM do sistema baixa: protecao reforcada ativa"
+                : L"Protecao de memoria ativa: caches e leituras reduzidos")
+            : L"Emulacao indisponivel");
     SetWindowTextW(g_status, status);
 }
 void SetLibraryView(bool grid) {
