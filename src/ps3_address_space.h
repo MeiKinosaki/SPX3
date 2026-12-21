@@ -52,6 +52,19 @@ public:
   if(!length)return true;
   const std::uint64_t firstPage=address/kPageSize;
   const std::uint64_t lastPage=(address+length-1)/kPageSize;
+  // The overwhelmingly common small guest stores fit in one page. Commit
+  // that page directly instead of allocating a temporary vector on every write.
+  if (firstPage == lastPage) {
+   auto page = pages_.find(firstPage);
+   if (page == pages_.end()) {
+    if (pages_.size() >= maxPages_) return false;
+    try { page = pages_.try_emplace(firstPage).first; }
+    catch (...) { return false; }
+   }
+   const auto offset = static_cast<std::size_t>(address % kPageSize);
+   std::memcpy(page->second.data() + offset, source, length);
+   return true;
+  }
   std::vector<std::uint64_t> missing;
   try {
    missing.reserve(static_cast<std::size_t>(lastPage-firstPage+1));
