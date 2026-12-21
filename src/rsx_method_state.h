@@ -31,6 +31,19 @@ public:
         return true;
     }
 
+    // Apply a packet's method writes only after every offset validates.
+    // Duplicate offsets are allowed and retain input order, matching FIFO writes.
+    bool WriteBatch(const DirtyMethod* writes, std::size_t count) noexcept {
+        if (count != 0U && !writes) return false;
+        for (std::size_t i = 0; i < count; ++i) {
+            if ((writes[i].method & 3U) != 0U || writes[i].method >= kRegisterBytes)
+                return false;
+        }
+        for (std::size_t i = 0; i < count; ++i)
+            Write(writes[i].method, writes[i].value);
+        return true;
+    }
+
     std::uint32_t Read(std::uint32_t method) const noexcept {
         if ((method & 3U) != 0 || method >= kRegisterBytes)
             return 0;
