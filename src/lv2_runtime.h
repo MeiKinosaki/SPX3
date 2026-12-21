@@ -34,6 +34,16 @@ public:
             kernel::ProcessIdentity& process) noexcept
         : memory_(memory), services_(services), process_(process), modules_(memory), spu_(memory) {}
 
+    // Propagate host memory pressure to every currently running PPU thread.
+    // The shared AddressSpace also constrains future guest-page commitments.
+    void ApplyMemoryPressure(bool active) noexcept {
+        memory_.ApplyMemoryPressure(active);
+        for (auto& item : threads_)
+            if (item.second->cpu) item.second->cpu->ApplyMemoryPressure(active);
+        memoryPressure_ = active;
+    }
+    bool IsMemoryPressureActive() const noexcept { return memoryPressure_; }
+
     bool StartProcess(const ppu::State& initial, std::uint64_t stackBase,
                       std::uint64_t stackSize, const std::string& name = "main") {
         // Starting a new process first tears down the previous process domain.
@@ -731,6 +741,7 @@ private:
     std::uint64_t tick_ = 0;
     std::uint64_t nextMutexId_ = 1;
     std::map<std::uint64_t, MutexInfo> mutexes_;
+    bool memoryPressure_ = false;
 };
 
 } // namespace spx3::lv2
