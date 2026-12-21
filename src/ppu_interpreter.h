@@ -682,7 +682,20 @@ public:
                 return StepResult::Executed;
             }
             if (xo == 19U) { state_.gpr[rt] = state_.cr; return StepResult::Executed; } // mfcr
-            if (xo == 146U) { state_.msr = state_.gpr[rt]; return StepResult::Executed; } // mtmsr
+            if (xo == 83U) { // mfmsr is privileged on PowerPC
+                constexpr std::uint64_t kMsrProblemState = 1ULL << (63U - 14U);
+                if (state_.msr & kMsrProblemState)
+                    return RaiseExceptionAt(0x700U, 0U, current);
+                state_.gpr[rt] = state_.msr;
+                return StepResult::Executed;
+            }
+            if (xo == 146U) { // mtmsr is privileged
+                constexpr std::uint64_t kMsrProblemState = 1ULL << (63U - 14U);
+                if (state_.msr & kMsrProblemState)
+                    return RaiseExceptionAt(0x700U, 0U, current);
+                state_.msr = state_.gpr[rt];
+                return StepResult::Executed;
+            }
             if (xo == 144U) { // mtcrf
                 const unsigned fxm = (op >> 12) & 0xFFU;
                 const std::uint32_t source = static_cast<std::uint32_t>(state_.gpr[rt]);
@@ -703,6 +716,13 @@ public:
             }
             if (xo == 467U) { // mtspr
                 const unsigned spr = ((op >> 16) & 31U) | (((op >> 11) & 31U) << 5);
+                // XER/LR/CTR are user-accessible; exception-save and
+                // data-storage registers are supervisor-only.
+                if (spr == 18U || spr == 19U || spr == 26U || spr == 27U) {
+                    constexpr std::uint64_t kMsrProblemState = 1ULL << (63U - 14U);
+                    if (state_.msr & kMsrProblemState)
+                        return RaiseExceptionAt(0x700U, 0U, current);
+                }
                 if (!WriteSpecialRegister(spr, state_.gpr[rt])) return StepResult::InvalidInstruction;
                 return StepResult::Executed;
             }
