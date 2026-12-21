@@ -19,11 +19,29 @@ public:
     static constexpr std::size_t kDefaultFramebufferBudgetBytes = 32U * 1024U * 1024U;
 
     explicit SoftwareRenderer(std::size_t memoryBudgetBytes = kDefaultFramebufferBudgetBytes) noexcept
-        : memoryBudgetBytes_(memoryBudgetBytes) {}
+        : memoryBudgetBytes_(memoryBudgetBytes), normalMemoryBudgetBytes_(memoryBudgetBytes) {}
+
+    void ApplyMemoryPressure(bool active) noexcept {
+        memoryPressure_ = active;
+        memoryBudgetBytes_ = active
+            ? std::min(normalMemoryBudgetBytes_, kPressureFramebufferBudgetBytes)
+            : normalMemoryBudgetBytes_;
+        if (color_.size() > memoryBudgetBytes_ / (sizeof(std::uint32_t) + sizeof(float))) {
+            std::vector<std::uint32_t>().swap(color_);
+            std::vector<float>().swap(depth_);
+            width_ = 0;
+            height_ = 0;
+        }
+    }
+    bool IsMemoryPressureActive() const noexcept { return memoryPressure_; }
+    static constexpr std::size_t kPressureFramebufferBudgetBytes = 8U * 1024U * 1024U;
 
     bool SetMemoryBudgetBytes(std::size_t bytes) noexcept {
         if (color_.size() > bytes / (sizeof(std::uint32_t) + sizeof(float))) return false;
         memoryBudgetBytes_ = bytes;
+        normalMemoryBudgetBytes_ = bytes;
+        if (memoryPressure_ && memoryBudgetBytes_ > kPressureFramebufferBudgetBytes)
+            memoryBudgetBytes_ = kPressureFramebufferBudgetBytes;
         return true;
     }
     std::size_t MemoryBudgetBytes() const noexcept { return memoryBudgetBytes_; }
@@ -161,6 +179,8 @@ private:
     }
 
     std::size_t memoryBudgetBytes_ = kDefaultFramebufferBudgetBytes;
+    std::size_t normalMemoryBudgetBytes_ = kDefaultFramebufferBudgetBytes;
+    bool memoryPressure_ = false;
     std::uint32_t width_ = 0;
     std::uint32_t height_ = 0;
     std::uint64_t drawCalls_ = 0;
