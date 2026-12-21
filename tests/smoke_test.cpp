@@ -1107,5 +1107,25 @@ int main() {
         if (spu.pc() != 0x1234U) SPX3_TEST_FAIL();
     }
 
+    // SPU host-fed channels are bounded per channel and across all queues.
+    {
+        spx3::spu::State state;
+        spx3::spu::Interpreter spu(state);
+        for (std::size_t i = 0; i < spx3::spu::Interpreter::kMaxQueuedWordsPerChannel; ++i) {
+            if (!spu.TryPushChannel(3U, static_cast<std::uint32_t>(i)))
+                SPX3_TEST_FAIL();
+        }
+        if (spu.TryPushChannel(3U, 0xFFFFFFFFU) ||
+            spu.PendingChannelValues(3U) != spx3::spu::Interpreter::kMaxQueuedWordsPerChannel)
+            SPX3_TEST_FAIL();
+        for (std::uint32_t channel = 4U; channel < 7U; ++channel) {
+            for (std::size_t i = 0; i < 1024U; ++i) {
+                if (!spu.TryPushChannel(channel, static_cast<std::uint32_t>(i)))
+                    SPX3_TEST_FAIL();
+            }
+        }
+        if (spu.TryPushChannel(7U, 1U)) SPX3_TEST_FAIL();
+    }
+
     return EXIT_SUCCESS;
 }
