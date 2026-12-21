@@ -133,7 +133,7 @@ int main() {
             renderer.Width() != 1280 || renderer.Height() != 720) SPX3_TEST_FAIL();
         if (renderer.SetMemoryBudgetBytes(1024U * 1024U)) SPX3_TEST_FAIL();
         spx3::rsx::SoftwareRenderer small(8U * 1024U * 1024U);
-        if (!small.Resize(1024, 1024) || small.Resize(1280, 720)) SPX3_TEST_FAIL();
+        if (!small.Resize(1024, 1024) || small.Resize(1440, 900)) SPX3_TEST_FAIL();
         if (small.Width() != 1024 || small.Height() != 1024) SPX3_TEST_FAIL();
     }
 
