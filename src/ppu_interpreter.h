@@ -65,7 +65,14 @@ public:
         for (unsigned i = 0; i < 8; ++i) value = (value << 8) | memory_[p + i];
         return true;
     }
+    void InvalidateReservationForWrite(std::uint64_t address, std::size_t length) noexcept {
+        if (!state_.reservationValid || length == 0U) return;
+        const std::uint64_t reserved = state_.reservationAddress;
+        if (address <= reserved ? reserved - address < length : address - reserved < 4U)
+            state_.reservationValid = false;
+    }
     bool Write64(std::uint64_t address, std::uint64_t value) noexcept {
+        InvalidateReservationForWrite(address, 8U);
         if (addressSpace_) {
             if (address & 3U) return false;
             std::array<std::uint8_t, 8> bytes{};
@@ -78,6 +85,7 @@ public:
         return true;
     }
     bool Write32(std::uint64_t address, std::uint32_t value) noexcept {
+        InvalidateReservationForWrite(address, 4U);
         if (addressSpace_) return addressSpace_->Write32(address, value);
         if (address > memory_.size() || memory_.size() - static_cast<std::size_t>(address) < 4 || (address & 3U)) return false;
         const auto p = static_cast<std::size_t>(address);
@@ -108,11 +116,13 @@ public:
         value = static_cast<std::uint16_t>((std::uint16_t(bytes[0]) << 8) | bytes[1]); return true;
     }
     bool Write8(std::uint64_t address, std::uint8_t value) noexcept {
+        InvalidateReservationForWrite(address, 1U);
         if (addressSpace_) return addressSpace_->Write(address, &value, 1);
         if (!CanWriteRange(address, 1)) return false;
         memory_[static_cast<std::size_t>(address)] = value; return true;
     }
     bool Write16(std::uint64_t address, std::uint16_t value) noexcept {
+        InvalidateReservationForWrite(address, 2U);
         if ((address & 1U) || !CanWriteRange(address, 2)) return false;
         const std::uint8_t bytes[2] = {static_cast<std::uint8_t>(value >> 8), static_cast<std::uint8_t>(value)};
         if (addressSpace_) return addressSpace_->Write(address, bytes, 2);
