@@ -16,6 +16,7 @@
 #include "game_format.h"
 #include "graphics_backend.h"
 #include <algorithm>
+#include <array>
 #include <cstdlib>
 #include <cstdio>
 #include <string>
