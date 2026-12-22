@@ -71,6 +71,7 @@ public:
         thread->cpu->SetSyscallHandler(&Runtime::DispatchSyscall, &thread->context);
         mainThreadId_ = thread->info.id;
         process_.processId = 1;
+        schedulerOrder_.reserve(1);
         threads_.emplace(thread->info.id, std::move(thread));
         return true;
     }
@@ -112,8 +113,10 @@ public:
         if (threads_.empty()) { summary.processExited = true; return summary; }
         ++tick_;
         WakeSleepingThreads();
-        std::vector<std::uint64_t> order;
-        order.reserve(threads_.size());
+        // Reuse capacity across scheduler ticks; grow only when a thread is
+        // created, never while the emulation hot path is scheduling.
+        auto& order = schedulerOrder_;
+        order.clear();
         for (const auto& item : threads_)
             if (item.second->info.status == ThreadStatus::Ready ||
                 item.second->info.status == ThreadStatus::Running)
@@ -536,6 +539,9 @@ private:
             thread->context.threadId = id;
             thread->cpu->SetSyscallHandler(&Runtime::DispatchSyscall, &thread->context);
 
+            // Reserve scheduler scratch before publishing the thread so Run()
+            // never needs to grow its runnable-order buffer on the hot path.
+            schedulerOrder_.reserve(threads_.size() + 1U);
             // Publish the fully initialized thread, then publish its guest ID.
             const auto inserted = threads_.emplace(id, std::move(thread));
             if (!inserted.second) {
@@ -734,6 +740,7 @@ private:
     loader::PrxModuleManager modules_;
     spu::Runtime spu_;
     std::map<std::uint64_t, std::unique_ptr<Thread>> threads_;
+    std::vector<std::uint64_t> schedulerOrder_;
     std::uint64_t nextThreadId_ = 1;
     std::uint64_t mainThreadId_ = 0;
     std::uint64_t currentThreadId_ = 0;
