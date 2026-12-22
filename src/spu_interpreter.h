@@ -5,7 +5,7 @@
 #include <atomic>
 #include <array>
 #include <cstdint>
-#include <deque>
+#include <memory>
 #include <limits>
 #include <vector>
 
@@ -22,6 +22,34 @@ struct RunResult {
 };
 
 class Interpreter {
+    // Lazily allocated fixed-capacity FIFO: no per-word heap nodes and no
+    // allocation after the first use of a channel. Capacity remains bounded.
+    class ChannelQueue {
+    public:
+        bool Push(std::uint32_t value) noexcept {
+            if (count_ >= kMaxQueuedWordsPerChannel) return false;
+            if (!values_) {
+                try { values_ = std::make_unique<std::array<std::uint32_t, kMaxQueuedWordsPerChannel>>(); }
+                catch (...) { return false; }
+            }
+            (*values_)[(head_ + count_) % kMaxQueuedWordsPerChannel] = value;
+            ++count_;
+            return true;
+        }
+        bool empty() const noexcept { return count_ == 0U; }
+        std::size_t size() const noexcept { return count_; }
+        std::uint32_t front() const noexcept { return (*values_)[head_]; }
+        void pop_front() noexcept {
+            if (count_ == 0U) return;
+            head_ = (head_ + 1U) % kMaxQueuedWordsPerChannel;
+            --count_;
+            if (count_ == 0U) head_ = 0U;
+        }
+    private:
+        std::unique_ptr<std::array<std::uint32_t, kMaxQueuedWordsPerChannel>> values_;
+        std::size_t head_ = 0U;
+        std::size_t count_ = 0U;
+    };
 public:
     explicit Interpreter(State& state, memory::AddressSpace* mainMemory = nullptr) noexcept
         : state_(state), mainMemory_(mainMemory) {}
@@ -43,13 +71,9 @@ public:
         auto& queue = channels_[channel & 127U];
         if (queue.size() >= kMaxQueuedWordsPerChannel ||
             queuedChannelWords_ >= kMaxQueuedChannelWords) return false;
-        try {
-            queue.push_back(value);
-            ++queuedChannelWords_;
-            return true;
-        } catch (...) {
-            return false;
-        }
+        if (!queue.Push(value)) return false;
+        ++queuedChannelWords_;
+        return true;
     }
     // Compatibility wrapper for callers that do not need allocation status.
     void PushChannel(std::uint32_t channel, std::uint32_t value) noexcept {
@@ -226,8 +250,7 @@ public:
             auto& queue = outboundChannels_[channel & 127U];
             if (queue.size() >= kMaxQueuedWordsPerChannel ||
                 queuedOutboundWords_ >= kMaxQueuedOutboundWords) return false;
-            try { queue.push_back(value); }
-            catch (...) { return false; }
+            if (!queue.Push(value)) return false;
             ++queuedOutboundWords_;
             return true;
         }
@@ -548,8 +571,8 @@ private:
 
     State& state_;
     memory::AddressSpace* mainMemory_ = nullptr;
-    std::array<std::deque<std::uint32_t>, 128> channels_{};
-    std::array<std::deque<std::uint32_t>, 128> outboundChannels_{};
+    std::array<ChannelQueue, 128> channels_{};
+    std::array<ChannelQueue, 128> outboundChannels_{};
     std::array<DmaCommand, kMaxPendingDmaCommands> dmaQueue_{};
     std::size_t dmaQueueHead_ = 0;
     std::size_t dmaQueueCount_ = 0;
