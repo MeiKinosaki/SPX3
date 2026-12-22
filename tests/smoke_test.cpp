@@ -7,6 +7,7 @@
 #include "ppu_interpreter.h"
 #include "lv2_runtime.h"
 #include "spu_state.h"
+#include "spu_interpreter.h"
 #include "self_container.h"
 #include "rsx_command_processor.h"
 #include "rsx_command_pipeline.h"
@@ -1203,6 +1204,33 @@ int main() {
         if (!runtime.DestroyUnit(ids[0]) || runtime.CreateUnit("replacement") == 0U ||
             runtime.UnitCount() != spx3::spu::kMaxRuntimeUnits)
             SPX3_TEST_FAIL();
+    }
+
+    // SPU DMA fixed ring preserves FIFO capacity and wraps without heap allocation.
+    {
+        spx3::spu::State state;
+        spx3::spu::Interpreter cpu(state);
+        std::array<spx3::spu::Interpreter::DmaListElement,
+                   spx3::spu::Interpreter::kMaxPendingDmaCommands> commands{};
+        for (std::size_t i = 0; i < commands.size(); ++i) {
+            commands[i] = {static_cast<std::uint32_t>(i * 16U),
+                           static_cast<std::uint64_t>(i * 16U), 16U,
+                           spx3::spu::Interpreter::kMfcGet};
+        }
+        if (!cpu.EnqueueDmaList(commands.data(), commands.size()) ||
+            cpu.PendingDmaCommands() != commands.size()) SPX3_TEST_FAIL();
+        cpu.ApplyMemoryPressure(true);
+        const spx3::spu::Interpreter::DmaListElement extra{0U, 0U, 16U,
+            spx3::spu::Interpreter::kMfcGet};
+        if (cpu.EnqueueDmaList(&extra, 1U)) SPX3_TEST_FAIL();
+        if (cpu.ProcessDma(8U) != 8U || cpu.PendingDmaCommands() != 8U)
+            SPX3_TEST_FAIL();
+        cpu.ApplyMemoryPressure(false);
+        if (!cpu.EnqueueDmaList(commands.data(), 8U) ||
+            cpu.PendingDmaCommands() != 16U) SPX3_TEST_FAIL();
+        if (cpu.ProcessDma(16U) != 16U || cpu.PendingDmaCommands() != 0U ||
+            (cpu.CompletedDmaTags() & 1U) == 0U ||
+            (cpu.FailedDmaTags() & 1U) == 0U) SPX3_TEST_FAIL();
     }
 
     // SPU DMA backlog is reduced under host memory pressure and restored afterwards.
