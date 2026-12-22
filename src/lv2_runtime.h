@@ -123,38 +123,37 @@ public:
                 order.push_back(item.first);
         // Apply transitive priority inheritance for mutex owners before
         // selecting the runnable order. Lower numeric values are higher priority.
-        std::map<std::uint64_t, std::uint32_t> effectivePriorities;
-        for (const auto& item : threads_)
-            effectivePriorities.emplace(item.first, item.second->info.priority);
+        for (auto& item : threads_)
+            item.second->effectivePriority = item.second->info.priority;
         for (std::size_t pass = 0; pass < threads_.size(); ++pass) {
             bool changed = false;
             for (const auto& item : mutexes_) {
                 const auto& mutex = item.second;
-                auto owner = effectivePriorities.find(mutex.owner);
-                if (owner == effectivePriorities.end()) continue;
+                auto owner = threads_.find(mutex.owner);
+                if (owner == threads_.end()) continue;
                 for (const auto waiterId : mutex.waiters) {
-                    const auto waiter = effectivePriorities.find(waiterId);
-                    if (waiter != effectivePriorities.end() &&
-                        waiter->second < owner->second) {
-                        owner->second = waiter->second;
+                    const auto waiter = threads_.find(waiterId);
+                    if (waiter != threads_.end() &&
+                        waiter->second->effectivePriority < owner->second->effectivePriority) {
+                        owner->second->effectivePriority = waiter->second->effectivePriority;
                         changed = true;
                     }
                 }
             }
             if (!changed) break;
         }
-        std::sort(order.begin(), order.end(), [&effectivePriorities](std::uint64_t a, std::uint64_t b) {
-            const auto x = effectivePriorities.at(a);
-            const auto y = effectivePriorities.at(b);
+        std::sort(order.begin(), order.end(), [this](std::uint64_t a, std::uint64_t b) {
+            const auto x = EffectivePriority(a);
+            const auto y = EffectivePriority(b);
             return x == y ? a < b : x < y;
         });
         // Rotate each equal-priority group after the last thread that
         // actually received a timeslice, preventing permanent ID-order bias.
         for (std::size_t first = 0; first < order.size();) {
             std::size_t last = first + 1U;
-            const auto priority = effectivePriorities.at(order[first]);
+            const auto priority = EffectivePriority(order[first]);
             while (last < order.size() &&
-                   effectivePriorities.at(order[last]) == priority) ++last;
+                   EffectivePriority(order[last]) == priority) ++last;
             const auto previous = std::find(order.begin() + first, order.begin() + last,
                                             lastScheduledThreadId_);
             if (previous != order.begin() + last && previous + 1 != order.begin() + last)
@@ -280,6 +279,7 @@ private:
     struct ThreadContext { Runtime* runtime = nullptr; std::uint64_t threadId = 0; };
     struct Thread {
         ThreadInfo info;
+        std::uint32_t effectivePriority = 1001;
         std::unique_ptr<ppu::Interpreter> cpu;
         ThreadContext context;
         bool exitRequested = false;
@@ -291,6 +291,11 @@ private:
         std::uint64_t joinerId = 0;
         std::uint64_t waitingMutexId = 0;
     };
+
+    std::uint32_t EffectivePriority(std::uint64_t id) const noexcept {
+        const auto it = threads_.find(id);
+        return it == threads_.end() ? 0xFFFFFFFFU : it->second->effectivePriority;
+    }
 
     static bool DispatchSyscall(ppu::State& state, void* opaque) noexcept {
         auto* context = static_cast<ThreadContext*>(opaque);
