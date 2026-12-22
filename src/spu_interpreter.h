@@ -132,9 +132,7 @@ public:
     bool EnqueueDmaListFromLocalStore(std::uint32_t opcode) noexcept {
         if ((opcode != kMfcGetList && opcode != kMfcPutList) ||
             mfcTagId_ >= 32U || mfcSize_ == 0U || mfcSize_ > 2048U ||
-            (mfcEal_ & 7U) != 0U ||
-            dmaQueueCount_ >= DmaQueueLimit() ||
-            mfcSize_ > DmaQueueLimit() - dmaQueue_.size()) return false;
+            (mfcEal_ & 7U) != 0U) return false;
 
         const std::size_t limit = DmaQueueLimit();
         if (dmaQueueCount_ > limit || mfcSize_ > limit - dmaQueueCount_) return false;
@@ -163,7 +161,7 @@ public:
 
     bool EnqueueDma(std::uint32_t opcode) noexcept {
         if ((opcode != kMfcGet && opcode != kMfcPut) ||
-            dmaQueue_.size() >= DmaQueueLimit() || mfcSize_ == 0 || mfcTagId_ >= 32U) return false;
+            dmaQueueCount_ >= DmaQueueLimit() || mfcSize_ == 0 || mfcTagId_ >= 32U) return false;
         DmaCommand command{mfcLsa_, (std::uint64_t(mfcEah_) << 32U) | mfcEal_,
                            mfcSize_, mfcTagId_, opcode};
         if (!AlignedDma(command.localStoreAddress, command.effectiveAddress, command.size))
