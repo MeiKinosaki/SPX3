@@ -95,7 +95,7 @@ public:
     std::size_t DmaQueueLimit() const noexcept {
         return memoryPressure_ ? kPressurePendingDmaCommands : kMaxPendingDmaCommands;
     }
-    std::size_t PendingDmaCommands() const noexcept { return dmaQueue_.size(); }
+    std::size_t PendingDmaCommands() const noexcept { return dmaQueueCount_; }
     std::uint32_t CompletedDmaTags() const noexcept { return completedDmaTags_; }
     std::uint32_t DmaTagStatus() const noexcept { return dmaTagStatus_; }
     std::uint32_t DmaFaultCount() const noexcept { return dmaFaultCount_; }
@@ -108,31 +108,21 @@ public:
         return selected;
     }
 
-    // Enqueue a complete list as one transaction: invalid elements, capacity
-    // exhaustion, or allocation failure leave the existing queue unchanged.
-    bool EnqueueDmaList(const std::vector<DmaListElement>& elements) noexcept {
-        if (elements.empty() || mfcTagId_ >= 32U ||
-            dmaQueue_.size() >= DmaQueueLimit() ||
-            elements.size() > DmaQueueLimit() - dmaQueue_.size()) return false;
-        for (const auto& element : elements) {
-            if ((element.opcode != kMfcGet && element.opcode != kMfcPut) ||
-                !AlignedDma(element.localStoreAddress, element.effectiveAddress,
-                            element.size)) return false;
+    // Enqueue a complete list transactionally using fixed queue storage.
+    bool EnqueueDmaList(const std::vector<DmaListElement>& elements) noexcept { return EnqueueDmaList(elements.data(), elements.size()); }
+    bool EnqueueDmaList(const DmaListElement* elements, std::size_t count) noexcept {
+        const std::size_t limit = DmaQueueLimit();
+        if (!elements || count == 0U || mfcTagId_ >= 32U || dmaQueueCount_ > limit || count > limit - dmaQueueCount_) return false;
+        for (std::size_t i = 0; i < count; ++i) {
+            const auto& e = elements[i];
+            if ((e.opcode != kMfcGet && e.opcode != kMfcPut) || !AlignedDma(e.localStoreAddress, e.effectiveAddress, e.size)) return false;
         }
-        try {
-            auto replacement = dmaQueue_;
-            for (const auto& element : elements) {
-                replacement.push_back(DmaCommand{element.localStoreAddress,
-                    element.effectiveAddress, element.size, mfcTagId_, element.opcode});
-            }
-            dmaQueue_.swap(replacement);
-        } catch (...) {
-            return false;
+        for (std::size_t i = 0; i < count; ++i) {
+            const auto& e = elements[i];
+            PushDmaCommand(DmaCommand{e.localStoreAddress, e.effectiveAddress, e.size, mfcTagId_, e.opcode});
         }
-        const std::uint32_t tagBit = (1U << mfcTagId_);
-        dmaTagStatus_ &= ~tagBit;
-        completedDmaTags_ &= ~tagBit;
-        failedDmaTags_ &= ~tagBit;
+        const std::uint32_t bit = 1U << mfcTagId_;
+        dmaTagStatus_ &= ~bit; completedDmaTags_ &= ~bit; failedDmaTags_ &= ~bit;
         return true;
     }
 
@@ -143,45 +133,32 @@ public:
         if ((opcode != kMfcGetList && opcode != kMfcPutList) ||
             mfcTagId_ >= 32U || mfcSize_ == 0U || mfcSize_ > 2048U ||
             (mfcEal_ & 7U) != 0U ||
-            dmaQueue_.size() >= DmaQueueLimit() ||
+            dmaQueueCount_ >= DmaQueueLimit() ||
             mfcSize_ > DmaQueueLimit() - dmaQueue_.size()) return false;
 
-        const std::size_t count = mfcSize_;
-        std::vector<DmaListElement> elements;
-        try { elements.reserve(count); } catch (...) { return false; }
+        const std::size_t limit = DmaQueueLimit();
+        if (dmaQueueCount_ > limit || mfcSize_ > limit - dmaQueueCount_) return false;
+        std::array<DmaListElement, kMaxPendingDmaCommands> elements{};
+        std::size_t elementCount = 0;
         std::uint64_t currentLs = mfcLsa_;
-        for (std::size_t i = 0; i < count; ++i) {
+        for (std::size_t i = 0; i < mfcSize_; ++i) {
             std::uint8_t descriptor[8]{};
-            const std::uint64_t descriptorAddress =
-                static_cast<std::uint64_t>(mfcEal_) + i * 8U;
-            if (descriptorAddress > std::numeric_limits<std::uint32_t>::max() ||
-                !state_.ReadLocalStore(static_cast<std::uint32_t>(descriptorAddress),
-                                       descriptor, sizeof(descriptor))) return false;
-            const std::uint32_t lts =
-                (std::uint32_t(descriptor[0]) << 24U) |
-                (std::uint32_t(descriptor[1]) << 16U) |
-                (std::uint32_t(descriptor[2]) << 8U) | descriptor[3];
-            const std::uint32_t eal =
-                (std::uint32_t(descriptor[4]) << 24U) |
-                (std::uint32_t(descriptor[5]) << 16U) |
-                (std::uint32_t(descriptor[6]) << 8U) | descriptor[7];
+            const std::uint64_t descriptorAddress = static_cast<std::uint64_t>(mfcEal_) + i * 8U;
+            if (descriptorAddress > std::numeric_limits<std::uint32_t>::max() || !state_.ReadLocalStore(static_cast<std::uint32_t>(descriptorAddress), descriptor, sizeof(descriptor))) return false;
+            const std::uint32_t lts = (std::uint32_t(descriptor[0]) << 24U) | (std::uint32_t(descriptor[1]) << 16U) | (std::uint32_t(descriptor[2]) << 8U) | descriptor[3];
+            const std::uint32_t eal = (std::uint32_t(descriptor[4]) << 24U) | (std::uint32_t(descriptor[5]) << 16U) | (std::uint32_t(descriptor[6]) << 8U) | descriptor[7];
             const bool notify = (lts & 0x80000000U) != 0U;
             const std::uint32_t reserved = (lts >> 15U) & 0xFFFFU;
             const std::uint32_t size = lts & 0x7FFFU;
             if (notify || reserved != 0U) return false;
-            if (size == 0U) continue; // A zero-sized element is explicitly skipped.
-            if ((size & 15U) != 0U ||
-                !AlignedDma(static_cast<std::uint32_t>(currentLs),
-                    (std::uint64_t(mfcEah_) << 32U) | eal, size)) return false;
-
-            elements.push_back(DmaListElement{static_cast<std::uint32_t>(currentLs),
-                (std::uint64_t(mfcEah_) << 32U) | eal, size,
-                opcode == kMfcGetList ? kMfcGet : kMfcPut});
+            if (size == 0U) continue;
+            if ((size & 15U) != 0U || elementCount >= elements.size() || !AlignedDma(static_cast<std::uint32_t>(currentLs), (std::uint64_t(mfcEah_) << 32U) | eal, size)) return false;
+            elements[elementCount++] = DmaListElement{static_cast<std::uint32_t>(currentLs), (std::uint64_t(mfcEah_) << 32U) | eal, size, opcode == kMfcGetList ? kMfcGet : kMfcPut};
             currentLs = (currentLs + size + 15U) & ~std::uint64_t(15U);
-            if (currentLs > kLocalStoreSize && i + 1U < count) return false;
+            if (currentLs > kLocalStoreSize && i + 1U < mfcSize_) return false;
         }
-        if (elements.empty()) return false;
-        return EnqueueDmaList(elements);
+        if (elementCount == 0U) return false;
+        return EnqueueDmaList(elements.data(), elementCount);
     }
 
     bool EnqueueDma(std::uint32_t opcode) noexcept {
@@ -191,7 +168,8 @@ public:
                            mfcSize_, mfcTagId_, opcode};
         if (!AlignedDma(command.localStoreAddress, command.effectiveAddress, command.size))
             return false;
-        try { dmaQueue_.push_back(command); } catch (...) { return false; }
+        if (dmaQueueCount_ >= DmaQueueLimit()) return false;
+        PushDmaCommand(command);
         dmaTagStatus_ &= ~(1U << command.tag);
         completedDmaTags_ &= ~(1U << command.tag);
         failedDmaTags_ &= ~(1U << command.tag);
@@ -201,9 +179,8 @@ public:
     // Execute queued MFC commands in FIFO order, respecting the caller's budget.
     std::uint32_t ProcessDma(std::uint32_t commandBudget = 8U) noexcept {
         std::uint32_t processed = 0;
-        while (processed < commandBudget && !dmaQueue_.empty()) {
-            const auto command = dmaQueue_.front();
-            dmaQueue_.pop_front();
+        while (processed < commandBudget && dmaQueueCount_ != 0U) {
+            const auto command = PopDmaCommand();
             bool success = false;
             if (command.opcode == kMfcGet) {
                 success = DmaGet(command.localStoreAddress, command.effectiveAddress, command.size);
@@ -218,9 +195,7 @@ public:
                 ++dmaFaultCount_;
                 failedDmaTags_ |= (1U << command.tag);
             }
-            const bool tagStillPending = std::any_of(
-                dmaQueue_.begin(), dmaQueue_.end(),
-                [&](const DmaCommand& pending) { return pending.tag == command.tag; });
+            const bool tagStillPending = HasPendingDmaTag(command.tag);
             if (!tagStillPending) {
                 completedDmaTags_ |= (1U << command.tag);
                 dmaTagStatus_ |= (1U << command.tag);
@@ -577,7 +552,25 @@ private:
     memory::AddressSpace* mainMemory_ = nullptr;
     std::array<std::deque<std::uint32_t>, 128> channels_{};
     std::array<std::deque<std::uint32_t>, 128> outboundChannels_{};
-    std::deque<DmaCommand> dmaQueue_{};
+    std::array<DmaCommand, kMaxPendingDmaCommands> dmaQueue_{};
+    std::size_t dmaQueueHead_ = 0;
+    std::size_t dmaQueueCount_ = 0;
+    void PushDmaCommand(const DmaCommand& command) noexcept {
+        const std::size_t tail = (dmaQueueHead_ + dmaQueueCount_) % kMaxPendingDmaCommands;
+        dmaQueue_[tail] = command; ++dmaQueueCount_;
+    }
+    DmaCommand PopDmaCommand() noexcept {
+        const DmaCommand command = dmaQueue_[dmaQueueHead_];
+        dmaQueueHead_ = (dmaQueueHead_ + 1U) % kMaxPendingDmaCommands;
+        --dmaQueueCount_; return command;
+    }
+    bool HasPendingDmaTag(std::uint32_t tag) const noexcept {
+        for (std::size_t i = 0; i < dmaQueueCount_; ++i) {
+            const std::size_t index = (dmaQueueHead_ + i) % kMaxPendingDmaCommands;
+            if (dmaQueue_[index].tag == tag) return true;
+        }
+        return false;
+    }
     std::size_t queuedChannelWords_ = 0;
     std::size_t queuedOutboundWords_ = 0;
     std::uint32_t mfcLsa_ = 0, mfcEah_ = 0, mfcEal_ = 0, mfcSize_ = 0;
