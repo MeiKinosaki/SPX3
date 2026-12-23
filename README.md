@@ -23,14 +23,14 @@
 - Expanded `src/ppu_interpreter.h` with `dcbz` using the Cell PPU's 128-byte cache-block size, plus host sequentially-consistent fences for `sync` and `eieio`. `dcbz` validates the complete aligned block before zeroing guest memory and raises a data-storage exception on an unmapped destination. The fence instructions preserve host ordering but do not model Cell cache-coherency, DMA visibility, or device-specific ordering; the PPU remains partial. No build, tests, or game boot are claimed.
 # SPX3
 
-**Development milestone: v0.9b — 26% overall progress**
+**Development milestone: v0.1b — 26% overall progress**
 
 
 ### Proteção adaptativa de memória
 
 O frontend Windows monitora o working set do processo e a RAM física disponível no sistema. A proteção adaptativa é ativada quando o processo chega a 768 MiB ou a RAM livre cai a 512 MiB; ela só é desativada quando o processo cai a 640 MiB e a RAM livre volta a pelo menos 768 MiB. Sob pressão, a biblioteca não decodifica capas, o cache é liberado, downloads são adiados e leituras ISO são limitadas a 1 MiB por operação. Sob pressão, o limite de leitura ISO cai para 1 MiB por operação e a política reduz os limites previstos para cache de capas e blocos de I/O. A política também sinaliza que tarefas em segundo plano devem ser adiadas. Isso reduz picos de alocação, mas não garante ausência de travamentos nem substitui a conclusão de um gerenciador global de memória. A integração atual cobre a detecção no frontend Windows e o limite de leitura ISO; a poda efetiva de todos os caches e o adiamento de todas as tarefas em segundo plano ainda precisam ser conectados.
 
-## v0.9b milestone — 26%
+## v0.1b milestone — 26%
 - PPU interpreter: added indexed floating-point memory instructions `lfsx`, `lfsux`, `lfdx`, `lfdux`, `stfsx`, `stfsux`, `stfdx`, and `stfdux` (primary opcode 31, XO 535/567/599/631/663/695/727/759). The implementation handles single-precision conversion, double-precision bit preservation, update-form base-register rules, effective-address alignment, and storage/alignment faults. FPSCR exception behavior and full floating-point status semantics remain incomplete. No build, tests, or game boot are claimed.
 - PPU interpreter: added indexed byte-reversed memory operations `lwbrx`, `lhbrx`, `stwbrx`, and `sthbrx` (primary opcode 31, XO 534/790/662/918). The handlers compute indexed effective addresses, enforce natural alignment, reverse the transferred byte order, and distinguish alignment exceptions from data-storage faults. This extends PPC memory instruction coverage but does not imply full PPC64/Cell compatibility. No build, tests, or game boot are claimed.
 - PPU `isync` (opcode 19/XO 150) now executes an explicit sequentially consistent host fence instead of being an empty placeholder. This models host-side ordering only; it is not a complete Cell instruction-cache invalidation or pipeline model.
