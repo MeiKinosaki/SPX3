@@ -42,7 +42,7 @@ class Interpreter {
         std::uint32_t front() const noexcept { return (*values_)[head_]; }
         void pop_front() noexcept {
             if (count_ == 0U) return;
-            head_ = (head_ + 1U) % kMaxQueuedWordsPerChannel;
+            head_ = (head_ + 1U) % kCapacity;
             --count_;
             if (count_ == 0U) head_ = 0U;
         }
