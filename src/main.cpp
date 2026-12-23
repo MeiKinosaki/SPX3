@@ -6,7 +6,7 @@
 int main(int argc, char** argv) {
     using namespace spx3;
     if (argc > 1 && std::string_view(argv[1]) == "--version") {
-        std::cout << "SPX3 0.9b\n";
+        std::cout << "SPX3 0.1b\n";
         return 0;
     }
     if (argc > 1 && std::string_view(argv[1]) == "--platform") {
