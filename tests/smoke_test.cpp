@@ -1190,6 +1190,55 @@ int main() {
         if (spu.TryPushChannel(7U, 1U)) SPX3_TEST_FAIL();
     }
 
+    // SPU channel FIFO wraps correctly after RDCH consumes and refills the ring.
+    {
+        spx3::spu::State state;
+        spx3::spu::Interpreter cpu(state);
+        constexpr std::uint32_t channel = 3U;
+        constexpr std::uint32_t target = 1U;
+        constexpr std::uint32_t rdch = (0x00DU << 21U) | (channel << 7U) | target;
+        constexpr std::size_t firstBatch = 1024U;
+        constexpr std::size_t consumed = 700U;
+        constexpr std::size_t refill = 700U;
+        for (std::size_t i = 0; i < firstBatch + refill; ++i) {
+            if (!state.WriteLocalStore32(static_cast<std::uint32_t>(i * 4U), rdch))
+                SPX3_TEST_FAIL();
+        }
+        for (std::size_t i = 0; i < firstBatch; ++i) {
+            if (!cpu.TryPushChannel(channel, static_cast<std::uint32_t>(i)))
+                SPX3_TEST_FAIL();
+        }
+        for (std::size_t i = 0; i < consumed; ++i) {
+            if (cpu.Step() != spx3::spu::StepResult::Executed)
+                SPX3_TEST_FAIL();
+        }
+        for (std::size_t i = 0; i < refill; ++i) {
+            if (!cpu.TryPushChannel(channel, 10000U + static_cast<std::uint32_t>(i)))
+                SPX3_TEST_FAIL();
+        }
+        if (cpu.PendingChannelValues(channel) != firstBatch)
+            SPX3_TEST_FAIL();
+        auto lane0 = [&state]() {
+            const auto& value = state.reg(target);
+            return (static_cast<std::uint32_t>(value.bytes[0]) << 24U) |
+                   (static_cast<std::uint32_t>(value.bytes[1]) << 16U) |
+                   (static_cast<std::uint32_t>(value.bytes[2]) << 8U) |
+                   static_cast<std::uint32_t>(value.bytes[3]);
+        };
+        for (std::size_t i = consumed; i < firstBatch; ++i) {
+            if (cpu.Step() != spx3::spu::StepResult::Executed ||
+                lane0() != static_cast<std::uint32_t>(i))
+                SPX3_TEST_FAIL();
+        }
+        for (std::size_t i = 0; i < refill; ++i) {
+            if (cpu.Step() != spx3::spu::StepResult::Executed ||
+                lane0() != 10000U + static_cast<std::uint32_t>(i))
+                SPX3_TEST_FAIL();
+        }
+        if (cpu.PendingChannelValues(channel) != 0U)
+            SPX3_TEST_FAIL();
+    }
+
     // Runtime SPU creation is capped at the six hardware execution units.
     {
         spx3::memory::AddressSpace guest;
