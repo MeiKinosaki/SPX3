@@ -1,5 +1,5 @@
 #define AppName "SPX3"
-#define AppVersion "0.9.0"
+#define AppVersion "0.1.0"
 #define AppPublisher "MeiKinosaki"
 #define SourceDir AddBackslash(SourcePath) + "..\\..\\build\\Release"
 
