@@ -25,14 +25,15 @@ class Interpreter {
     // Lazily allocated fixed-capacity FIFO: no per-word heap nodes and no
     // allocation after the first use of a channel. Capacity remains bounded.
     class ChannelQueue {
+        static constexpr std::size_t kCapacity = 1024U;
     public:
         bool Push(std::uint32_t value) noexcept {
-            if (count_ >= kMaxQueuedWordsPerChannel) return false;
+            if (count_ >= kCapacity) return false;
             if (!values_) {
-                try { values_ = std::make_unique<std::array<std::uint32_t, kMaxQueuedWordsPerChannel>>(); }
+                try { values_ = std::make_unique<std::array<std::uint32_t, kCapacity>>(); }
                 catch (...) { return false; }
             }
-            (*values_)[(head_ + count_) % kMaxQueuedWordsPerChannel] = value;
+            (*values_)[(head_ + count_) % kCapacity] = value;
             ++count_;
             return true;
         }
@@ -46,7 +47,7 @@ class Interpreter {
             if (count_ == 0U) head_ = 0U;
         }
     private:
-        std::unique_ptr<std::array<std::uint32_t, kMaxQueuedWordsPerChannel>> values_;
+        std::unique_ptr<std::array<std::uint32_t, kCapacity>> values_;
         std::size_t head_ = 0U;
         std::size_t count_ = 0U;
     };
