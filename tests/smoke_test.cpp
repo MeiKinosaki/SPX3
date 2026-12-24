@@ -1239,6 +1239,38 @@ int main() {
             SPX3_TEST_FAIL();
     }
 
+    // RDCH stalls without advancing PC, then resumes when the host supplies data.
+    {
+        spx3::spu::State state;
+        spx3::spu::Interpreter cpu(state);
+        constexpr std::uint32_t channel = 5U;
+        constexpr std::uint32_t target = 7U;
+        constexpr std::uint32_t rdch = (0x00DU << 21U) | (channel << 7U) | target;
+        if (!state.WriteLocalStore32(0U, rdch) ||
+            !state.WriteLocalStore32(4U, 0U))
+            SPX3_TEST_FAIL();
+
+        const auto blocked = cpu.Run(1U);
+        if (blocked.reason != spx3::spu::RunStop::ChannelBlocked ||
+            blocked.instructions != 0U || blocked.pc != 0U || state.pc() != 0U)
+            SPX3_TEST_FAIL();
+
+        if (!cpu.TryPushChannel(channel, 0xA1B2C3D4U))
+            SPX3_TEST_FAIL();
+        const auto resumed = cpu.Run(2U);
+        const auto& value = state.reg(target);
+        const std::uint32_t lane0 =
+            (static_cast<std::uint32_t>(value.bytes[0]) << 24U) |
+            (static_cast<std::uint32_t>(value.bytes[1]) << 16U) |
+            (static_cast<std::uint32_t>(value.bytes[2]) << 8U) |
+            static_cast<std::uint32_t>(value.bytes[3]);
+        if (resumed.reason != spx3::spu::RunStop::Stopped ||
+            resumed.instructions != 2U || resumed.pc != 4U ||
+            lane0 != 0xA1B2C3D4U ||
+            cpu.PendingChannelValues(channel) != 0U)
+            SPX3_TEST_FAIL();
+    }
+
     // Runtime SPU creation is capped at the six hardware execution units.
     {
         spx3::memory::AddressSpace guest;
