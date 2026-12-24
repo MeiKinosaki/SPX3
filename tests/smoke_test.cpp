@@ -1218,7 +1218,7 @@ int main() {
         }
         if (cpu.PendingChannelValues(channel) != firstBatch)
             SPX3_TEST_FAIL();
-        auto lane0 = [&state]() {
+        auto lane0 = [&state, target]() {
             const auto& value = state.reg(target);
             return (static_cast<std::uint32_t>(value.bytes[0]) << 24U) |
                    (static_cast<std::uint32_t>(value.bytes[1]) << 16U) |
