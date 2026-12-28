@@ -79,7 +79,7 @@ inline Header Inspect(const std::vector<std::uint8_t>& bytes,
     }
     if (h.revision == 0U || h.header_size < kFixedHeaderSize ||
         h.header_size > h.package_size || h.package_size == 0U ||
-        h.total_size > h.package_size || h.item_count > 1000000U ||
+        h.item_count > 1000000U || h.data_offset < h.header_size ||
         h.data_offset > h.package_size || h.data_size > h.package_size - h.data_offset) {
         h.status = Status::InvalidRanges;
         h.detail = "PKG header contains invalid sizes, counts, or payload ranges.";
