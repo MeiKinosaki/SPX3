@@ -51,7 +51,7 @@ inline Header Inspect(const std::vector<std::uint8_t>& bytes,
         h.detail = "PS3 PKG magic not found.";
         return h;
     }
-    constexpr std::size_t kFixedHeaderSize = 0x60U;
+    constexpr std::size_t kFixedHeaderSize = 0xc0U;
     if (bytes.size() < kFixedHeaderSize) {
         h.status = Status::TruncatedHeader;
         h.detail = "PKG fixed header is truncated.";
@@ -116,7 +116,7 @@ inline Header InspectFile(const std::filesystem::path& path) {
         return failed;
     }
     const auto size = static_cast<std::uint64_t>(end);
-    std::vector<std::uint8_t> header(0x60U, 0);
+    std::vector<std::uint8_t> header(0xc0U, 0);
     file.seekg(0, std::ios::beg);
     file.read(reinterpret_cast<char*>(header.data()), static_cast<std::streamsize>(header.size()));
     header.resize(static_cast<std::size_t>(file.gcount()));
