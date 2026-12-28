@@ -91,13 +91,15 @@ inline bool InitializePpuProcessContext(memory::AddressSpace& addressSpace,
 }
 inline std::filesystem::path ResolvePs3GameRoot(std::filesystem::path selectedPath) {
     std::error_code ec;
-    if (std::filesystem::is_regular_file(selectedPath, ec))
-        selectedPath = selectedPath.parent_path();
     const auto isComponent = [](const std::filesystem::path& path, const wchar_t* expected) {
         std::wstring value = path.filename().wstring();
         for (wchar_t& ch : value) ch = static_cast<wchar_t>(std::towupper(ch));
         return value == expected;
     };
+    if (std::filesystem::is_regular_file(selectedPath, ec) ||
+        isComponent(selectedPath, L"EBOOT.BIN") ||
+        isComponent(selectedPath, L"EBOOT.ELF"))
+        selectedPath = selectedPath.parent_path();
     if (isComponent(selectedPath, L"USRDIR"))
         selectedPath = selectedPath.parent_path();
     if (isComponent(selectedPath, L"PS3_GAME"))
