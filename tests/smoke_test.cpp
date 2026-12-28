@@ -1340,6 +1340,40 @@ int main() {
             SPX3_TEST_FAIL();
     }
 
+    // Runtime rotates the first scheduled SPU between scheduler passes.
+    {
+        spx3::memory::AddressSpace guest;
+        spx3::spu::Runtime runtime(guest);
+        const auto first = runtime.CreateUnit("spu-fairness-a");
+        const auto second = runtime.CreateUnit("spu-fairness-b");
+        const std::uint32_t program[] = { 0x00200000U, 0x00000011U };
+        std::uint8_t bytes[8]{};
+        for (unsigned i = 0; i < 2U; ++i) {
+            bytes[i * 4U + 0U] = static_cast<std::uint8_t>(program[i] >> 24U);
+            bytes[i * 4U + 1U] = static_cast<std::uint8_t>(program[i] >> 16U);
+            bytes[i * 4U + 2U] = static_cast<std::uint8_t>(program[i] >> 8U);
+            bytes[i * 4U + 3U] = static_cast<std::uint8_t>(program[i]);
+        }
+        if (first == 0U || second == 0U ||
+            !runtime.LoadProgram(first, 0U, bytes, sizeof(bytes), 0U) ||
+            !runtime.LoadProgram(second, 0U, bytes, sizeof(bytes), 0U))
+            SPX3_TEST_FAIL();
+        const auto passA = runtime.Run(1U, 1U);
+        const auto* firstAfterA = runtime.GetUnitInfo(first);
+        const auto* secondAfterA = runtime.GetUnitInfo(second);
+        if (passA.instructions != 1U || passA.unitsScheduled != 1U ||
+            !firstAfterA || !secondAfterA ||
+            firstAfterA->instructions != 1U || secondAfterA->instructions != 0U)
+            SPX3_TEST_FAIL();
+        const auto passB = runtime.Run(1U, 1U);
+        const auto* firstAfterB = runtime.GetUnitInfo(first);
+        const auto* secondAfterB = runtime.GetUnitInfo(second);
+        if (passB.instructions != 1U || passB.unitsScheduled != 1U ||
+            !firstAfterB || !secondAfterB ||
+            firstAfterB->instructions != 1U || secondAfterB->instructions != 1U)
+            SPX3_TEST_FAIL();
+    }
+
     // Runtime SPU creation is capped at the six hardware execution units.
     {
         spx3::memory::AddressSpace guest;
