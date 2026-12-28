@@ -1317,21 +1317,26 @@ int main() {
         constexpr std::uint32_t channel = spx3::spu::Interpreter::kMfcTagStatus;
         constexpr std::uint32_t rchcnt = (0x00FU << 21U) | (channel << 7U) | countReg;
         constexpr std::uint32_t rdch = (0x00DU << 21U) | (channel << 7U) | statusReg;
-        if (!cpu.WriteChannel(spx3::spu::Interpreter::kMfcTagId, tag) ||
-            !cpu.WriteChannel(spx3::spu::Interpreter::kMfcTagMask, tagMask) ||
-            !cpu.WriteChannel(spx3::spu::Interpreter::kMfcTagUpdate,
-                              spx3::spu::Interpreter::kMfcTagUpdateAny) ||
-            !cpu.WriteChannel(spx3::spu::Interpreter::kMfcLsa, 0U) ||
-            !cpu.WriteChannel(spx3::spu::Interpreter::kMfcEal, 0U) ||
-            !cpu.WriteChannel(spx3::spu::Interpreter::kMfcSize, 16U) ||
-            !cpu.WriteChannel(spx3::spu::Interpreter::kMfcCommand,
-                              spx3::spu::Interpreter::kMfcGet) ||
-            cpu.ProcessDma(1U) != 1U ||
-            cpu.FailedDmaTags() != tagMask ||
-            !state.WriteLocalStore32(0U, rchcnt) ||
-            !state.WriteLocalStore32(4U, rdch) ||
-            !state.WriteLocalStore32(8U, 0U))
+        const bool configured =
+            cpu.WriteChannel(spx3::spu::Interpreter::kMfcTagId, tag) &&
+            cpu.WriteChannel(spx3::spu::Interpreter::kMfcTagMask, tagMask) &&
+            cpu.WriteChannel(spx3::spu::Interpreter::kMfcTagUpdate,
+                             spx3::spu::Interpreter::kMfcTagUpdateAny) &&
+            cpu.WriteChannel(spx3::spu::Interpreter::kMfcLsa, 0U) &&
+            cpu.WriteChannel(spx3::spu::Interpreter::kMfcEal, 0U) &&
+            cpu.WriteChannel(spx3::spu::Interpreter::kMfcSize, 16U) &&
+            cpu.WriteChannel(spx3::spu::Interpreter::kMfcCommand,
+                             spx3::spu::Interpreter::kMfcGet);
+        const auto processed = configured ? cpu.ProcessDma(1U) : 0U;
+        const bool instructionsWritten = state.WriteLocalStore32(0U, rchcnt) &&
+            state.WriteLocalStore32(4U, rdch) && state.WriteLocalStore32(8U, 0U);
+        if (!configured || processed != 1U || cpu.FailedDmaTags() != tagMask ||
+            !instructionsWritten) {
+            std::fprintf(stderr, "MFC setup configured=%u processed=%u failed=%08X pending=%zu instructions=%u\\n",
+                         configured ? 1U : 0U, processed, cpu.FailedDmaTags(),
+                         cpu.PendingDmaCommands(), instructionsWritten ? 1U : 0U);
             SPX3_TEST_FAIL();
+        }
         const auto result = cpu.Run(3U);
         const auto readLane0 = [&state](unsigned reg) {
             const auto& value = state.reg(reg);
