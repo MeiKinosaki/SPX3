@@ -118,7 +118,12 @@ int main() {
         // A PT_LOAD that advertises file bytes must not be accepted when
         // its SELF segment payload is absent.
         auto missingPayload = self;
-        be64(240, 0);
+        const auto writeFixtureBe64 = [](std::vector<std::uint8_t>& target,
+                                         std::size_t offset, std::uint64_t value) {
+            for (unsigned i = 0; i < 8U; ++i)
+                target[offset + i] = static_cast<std::uint8_t>(value >> ((7U - i) * 8U));
+        };
+        writeFixtureBe64(missingPayload, 240U, 0U);
         const auto missing = spx3::loader::ReconstructDebugSelfElf(missingPayload);
         if (missing.status != spx3::loader::SelfParseStatus::InvalidElfLayout ||
             !missing.elf.empty())
@@ -126,8 +131,8 @@ int main() {
 
         // Payload data may not point back into the SELF header.
         auto headerOverlap = self;
-        be64(240, 4);
-        be64(232, 112);
+        writeFixtureBe64(headerOverlap, 240U, 4U);
+        writeFixtureBe64(headerOverlap, 232U, 112U);
         const auto overlap = spx3::loader::ReconstructDebugSelfElf(headerOverlap);
         if (overlap.status != spx3::loader::SelfParseStatus::InvalidElfLayout ||
             !overlap.elf.empty())
