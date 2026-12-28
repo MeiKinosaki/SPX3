@@ -2,6 +2,8 @@
 #include "game_format.h"
 #include <cstdint>
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
 #include <vector>
 
 namespace {
@@ -45,6 +47,17 @@ int main() {
     if (spx3::ClassifyGameFile(L"boot.elf") != spx3::GameFileFormat::Elf) return 8;
     if (spx3::ClassifyGamePath(L"F:\\Games\\Title\\PS3_GAME") != spx3::GameFileFormat::Folder) return 9;
     if (spx3::ClassifyGameFile(L"update.pkg") != spx3::GameFileFormat::Pkg) return 10;
+    const auto temp = std::filesystem::temp_directory_path() / "spx3_pkg_header_test.pkg";
+    {
+        std::ofstream out(temp, std::ios::binary);
+        out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+        if (!out) return 11;
+    }
+    const auto fromDisk = spx3::pkg::InspectFile(temp);
+    std::error_code ec;
+    std::filesystem::remove(temp, ec);
+    if (fromDisk.status != spx3::pkg::Status::ReadyForMetadata ||
+        fromDisk.content_id != parsed.content_id) return 12;
     std::puts("PS3 package and format-dispatch tests passed.");
     return 0;
 }
