@@ -115,6 +115,24 @@ int main() {
             rebuilt.entry != 0x1000 || rebuilt.loadedBytes != 4 ||
             rebuilt.elf.size() != 0x1004 || rebuilt.elf[0x1000] != 0x60)
             SPX3_TEST_FAIL();
+        // A PT_LOAD that advertises file bytes must not be accepted when
+        // its SELF segment payload is absent.
+        auto missingPayload = self;
+        be64(240, 0);
+        const auto missing = spx3::loader::ReconstructDebugSelfElf(missingPayload);
+        if (missing.status != spx3::loader::SelfParseStatus::InvalidElfLayout ||
+            !missing.elf.empty())
+            SPX3_TEST_FAIL();
+
+        // Payload data may not point back into the SELF header.
+        auto headerOverlap = self;
+        be64(240, 4);
+        be64(232, 112);
+        const auto overlap = spx3::loader::ReconstructDebugSelfElf(headerOverlap);
+        if (overlap.status != spx3::loader::SelfParseStatus::InvalidElfLayout ||
+            !overlap.elf.empty())
+            SPX3_TEST_FAIL();
+
         auto retail = self;
         retail[8]=0; retail[9]=0;
         const auto rejected = spx3::loader::ReconstructDebugSelfElf(retail);
