@@ -31,7 +31,7 @@ int main() {
     Put64(bytes, 40, 0x40);
     const char id[] = "UP0001-BLUS12345_00-SAMPLE000000000";
     for (std::size_t i = 0; i + 1 < sizeof(id); ++i) bytes[48 + i] = static_cast<std::uint8_t>(id[i]);
-    const auto parsed = spx3::pkg::Inspect(bytes);
+    Put64(bytes, 24, 0x200); // Expanded content may exceed the container size.\n    const auto parsed = spx3::pkg::Inspect(bytes);
     if (parsed.status != spx3::pkg::Status::ReadyForMetadata ||
         parsed.content_id != id || parsed.package_size != bytes.size() ||
         !parsed.payload_decryption_required) return 1;
