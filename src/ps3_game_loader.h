@@ -3,6 +3,7 @@
 #include "param_sfo.h"
 #include "ps3_address_space.h"
 #include "self_container.h"
+#include "ps3_pkg.h"
 #include "ps3_iso.h"
 #include "ps3_udf.h"
 #include "ppu_interpreter.h"
@@ -16,13 +17,14 @@
 
 namespace spx3::loader {
 enum class GameLoadStatus {
-    ReadyForPpu, MissingExecutable, IoError, UnsupportedEncryptedSelf,
+    ReadyForPpu, MissingExecutable, IoError, UnsupportedEncryptedSelf, UnsupportedPackage,
     InvalidElf, AddressNotMapped, InvalidEntryPoint, MemoryLimit
 };
 struct GameLoadResult {
     GameLoadStatus status = GameLoadStatus::IoError;
     std::filesystem::path executable;
     ParamSfoMetadata metadata;
+    std::string content_id;
     std::uint64_t entry = 0;
     std::size_t loadedBytes = 0;
     std::string detail;
@@ -90,6 +92,17 @@ inline GameLoadResult LoadPs3GameExecutable(const std::filesystem::path& selecte
                                              memory::AddressSpace& addressSpace,
                                              ppu::State& cpuState) {
     GameLoadResult result;
+    if (std::filesystem::is_regular_file(selectedPath)) {
+        const auto package = pkg::InspectFile(selectedPath);
+        if (package.status != pkg::Status::NotPkg) {
+            result.status = GameLoadStatus::UnsupportedPackage;
+            result.content_id = package.content_id;
+            result.detail = package.status == pkg::Status::ReadyForMetadata
+                ? package.detail
+                : "PKG rejected: " + package.detail;
+            return result;
+        }
+    }
     std::error_code ec;
     std::filesystem::path root = selectedPath;
     if (std::filesystem::is_regular_file(root, ec)) root = root.parent_path();
