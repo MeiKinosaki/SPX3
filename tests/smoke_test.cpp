@@ -1305,6 +1305,41 @@ int main() {
             SPX3_TEST_FAIL();
     }
 
+    // Runtime parks an SPU on an empty channel and resumes it after host input.
+    {
+        spx3::memory::AddressSpace guest;
+        spx3::spu::Runtime runtime(guest);
+        const auto id = runtime.CreateUnit("spu-channel-resume");
+        constexpr std::uint32_t channel = 4U;
+        constexpr std::uint32_t target = 10U;
+        const std::uint32_t program[] = {
+            (0x00DU << 21U) | (channel << 7U) | target,
+            0x0000002AU
+        };
+        std::uint8_t bytes[8]{};
+        for (unsigned i = 0; i < 2U; ++i) {
+            bytes[i * 4U + 0U] = static_cast<std::uint8_t>(program[i] >> 24U);
+            bytes[i * 4U + 1U] = static_cast<std::uint8_t>(program[i] >> 16U);
+            bytes[i * 4U + 2U] = static_cast<std::uint8_t>(program[i] >> 8U);
+            bytes[i * 4U + 3U] = static_cast<std::uint8_t>(program[i]);
+        }
+        if (id == 0U || !runtime.LoadProgram(id, 0U, bytes, sizeof(bytes), 0U))
+            SPX3_TEST_FAIL();
+        const auto blocked = runtime.Run(8U, 8U);
+        const auto* blockedInfo = runtime.GetUnitInfo(id);
+        if (blocked.instructions != 0U || blocked.unitsScheduled != 1U ||
+            !blockedInfo || !blockedInfo->channelBlocked || blockedInfo->stopped)
+            SPX3_TEST_FAIL();
+        if (!runtime.PushInboundChannel(id, channel, 0xCAFEBABEU))
+            SPX3_TEST_FAIL();
+        const auto resumed = runtime.Run(8U, 8U);
+        const auto* resumedInfo = runtime.GetUnitInfo(id);
+        if (resumed.instructions != 2U || resumed.stoppedUnits != 1U ||
+            !resumedInfo || resumedInfo->channelBlocked || !resumedInfo->stopped ||
+            resumedInfo->stopCode != 0x2AU)
+            SPX3_TEST_FAIL();
+    }
+
     // Runtime SPU creation is capped at the six hardware execution units.
     {
         spx3::memory::AddressSpace guest;
