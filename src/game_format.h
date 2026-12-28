@@ -27,7 +27,7 @@ inline GameFileFormat ClassifyGameFile(const std::wstring& path) {
 inline GameFileFormat ClassifyGamePath(const std::wstring& path) {
     std::wstring normalized = path;
     for (wchar_t& ch : normalized) {
-        if (ch == L'/') ch = L'\\\\';
+        if (ch == L'/') ch = L'\\';
         ch = static_cast<wchar_t>(std::towupper(ch));
     }
     while (normalized.size() > 3U && normalized.back() == L'\\\\') normalized.pop_back();
