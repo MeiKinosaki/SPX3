@@ -1655,5 +1655,15 @@ int main() {
         runtime.StopProcess();
     }
 
+
+    {
+        const auto tempRoot = fs::temp_directory_path() / "spx3-folder-layout-smoke";
+        const auto usrdir = tempRoot / "PS3_GAME" / "USRDIR";
+        const auto expected = tempRoot;
+        if (spx3::loader::ResolvePs3GameRoot(tempRoot / "PS3_GAME") != expected ||
+            spx3::loader::ResolvePs3GameRoot(tempRoot / "PS3_GAME" / "USRDIR") != expected ||
+            spx3::loader::ResolvePs3GameRoot(usrdir / "EBOOT.BIN") != expected)
+            SPX3_TEST_FAIL();
+    }
     return EXIT_SUCCESS;
 }
