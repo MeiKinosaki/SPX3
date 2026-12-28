@@ -1,4 +1,7 @@
 #include "param_sfo.h"
+#include "ps3_game_loader.h"
+#include <filesystem>
+#include <fstream>
 #include "ps3_iso.h"
 #include "ps3_iso_metadata.h"
 #include "memory_budget.h"
@@ -1585,6 +1588,71 @@ int main() {
             SPX3_TEST_FAIL();
         runtime.StopProcess();
         if (!guest.Free(stackBase)) SPX3_TEST_FAIL();
+    }
+
+
+    // End-to-end plain PPC64 ELF path: file -> PT_LOAD mapping -> PPU entry ->
+    // LV2 thread-exit syscall. This validates the loader/runtime seam, not retail SELF.
+    {
+        namespace fs = std::filesystem;
+        std::vector<std::uint8_t> elf(0x1000U + 12U, 0U);
+        const auto put16be = [&elf](std::size_t p, std::uint16_t v) {
+            elf[p] = static_cast<std::uint8_t>(v >> 8U);
+            elf[p + 1U] = static_cast<std::uint8_t>(v);
+        };
+        const auto put32be = [&elf](std::size_t p, std::uint32_t v) {
+            for (unsigned i = 0; i < 4U; ++i)
+                elf[p + i] = static_cast<std::uint8_t>(v >> ((3U - i) * 8U));
+        };
+        const auto put64be = [&elf](std::size_t p, std::uint64_t v) {
+            for (unsigned i = 0; i < 8U; ++i)
+                elf[p + i] = static_cast<std::uint8_t>(v >> ((7U - i) * 8U));
+        };
+        elf[0] = 0x7f; elf[1] = 'E'; elf[2] = 'L'; elf[3] = 'F';
+        elf[4] = 2U; elf[5] = 2U; elf[6] = 1U;
+        put16be(16U, 2U); put16be(18U, 21U); put32be(20U, 1U);
+        put64be(24U, 0x1000U); put64be(32U, 64U);
+        put16be(52U, 64U); put16be(54U, 56U); put16be(56U, 1U);
+        put32be(64U, 1U); put32be(68U, 5U);
+        put64be(72U, 0x1000U); put64be(80U, 0x1000U);
+        put64be(96U, 12U); put64be(104U, 12U); put64be(112U, 0x1000U);
+        // addi r3,r0,0x1234 ; addi r11,r0,41 ; sc
+        put32be(0x1000U, (14U << 26U) | (3U << 21U) | 0x1234U);
+        put32be(0x1004U, (14U << 26U) | (11U << 21U) | 41U);
+        put32be(0x1008U, 0x44000002U);
+
+        const fs::path executable = fs::temp_directory_path() / "spx3-ppu-elf-boot-smoke.elf";
+        {
+            std::ofstream output(executable, std::ios::binary | std::ios::trunc);
+            if (!output || !output.write(reinterpret_cast<const char*>(elf.data()),
+                                          static_cast<std::streamsize>(elf.size())))
+                SPX3_TEST_FAIL();
+        }
+        spx3::memory::AddressSpace guest;
+        spx3::ppu::State initial{};
+        const auto loaded = spx3::loader::LoadPs3GameExecutable(executable, guest, initial);
+        std::error_code removeError;
+        fs::remove(executable, removeError);
+        if (loaded.status != spx3::loader::GameLoadStatus::ReadyForPpu ||
+            loaded.entry != 0x1000U || loaded.loadedBytes != 12U ||
+            initial.pc != 0x1000U || initial.gpr[1] == 0U ||
+            !guest.IsMapped(0x1000U, 12U, spx3::memory::Access::Read))
+            SPX3_TEST_FAIL();
+
+        spx3::kernel::SyscallDispatcher services;
+        spx3::kernel::ProcessIdentity process{};
+        spx3::lv2::Runtime runtime(guest, services, process);
+        if (!runtime.StartProcess(initial, initial.gpr[1] & ~0xFFFFFULL,
+                                  1024U * 1024U, "elf-entry-smoke"))
+            SPX3_TEST_FAIL();
+        const auto run = runtime.Run(16U, 16U);
+        const auto* mainThread = runtime.FindThread(1U);
+        if (!run.processExited || run.faultedThreads != 0U ||
+            run.instructions != 3U || !mainThread ||
+            mainThread->status != spx3::lv2::ThreadStatus::Exited ||
+            mainThread->returnValue != 0x1234U)
+            SPX3_TEST_FAIL();
+        runtime.StopProcess();
     }
 
     return EXIT_SUCCESS;
