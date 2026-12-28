@@ -1657,7 +1657,7 @@ int main() {
 
 
     {
-        const auto tempRoot = fs::temp_directory_path() / "spx3-folder-layout-smoke";
+        const auto tempRoot = std::filesystem::temp_directory_path() / "spx3-folder-layout-smoke";
         const auto usrdir = tempRoot / "PS3_GAME" / "USRDIR";
         const auto expected = tempRoot;
         if (spx3::loader::ResolvePs3GameRoot(tempRoot / "PS3_GAME") != expected ||
