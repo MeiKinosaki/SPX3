@@ -1557,5 +1557,35 @@ int main() {
             SPX3_TEST_FAIL();
     }
 
+    // End-to-end PPU -> LV2 syscall boundary: a guest entry executes SC,
+    // dispatches sys_ppu_thread_exit, and is observed as an exited process.
+    {
+        spx3::memory::AddressSpace guest;
+        std::uint32_t stackBase = 0;
+        constexpr std::uint64_t stackSize = 1024U * 1024U;
+        if (!guest.Allocate(stackSize, 0x10000U, stackBase)) SPX3_TEST_FAIL();
+        constexpr std::uint64_t entry = 0x1000U;
+        if (!guest.Write32(entry, 0x44000002U)) SPX3_TEST_FAIL(); // sc
+        spx3::kernel::SyscallDispatcher services;
+        spx3::kernel::ProcessIdentity process{};
+        spx3::lv2::Runtime runtime(guest, services, process);
+        spx3::ppu::State initial{};
+        initial.pc = entry;
+        initial.gpr[1] = static_cast<std::uint64_t>(stackBase) + stackSize - 16U;
+        initial.gpr[3] = 0x12345678U;
+        initial.gpr[11] = 41U; // sys_ppu_thread_exit
+        if (!runtime.StartProcess(initial, stackBase, stackSize, "boot-smoke"))
+            SPX3_TEST_FAIL();
+        const auto run = runtime.Run(16U, 16U);
+        const auto* mainThread = runtime.FindThread(1U);
+        if (!run.processExited || run.faultedThreads != 0U ||
+            run.instructions != 1U || !mainThread ||
+            mainThread->status != spx3::lv2::ThreadStatus::Exited ||
+            mainThread->returnValue != 0x12345678U)
+            SPX3_TEST_FAIL();
+        runtime.StopProcess();
+        if (!guest.Free(stackBase)) SPX3_TEST_FAIL();
+    }
+
     return EXIT_SUCCESS;
 }
