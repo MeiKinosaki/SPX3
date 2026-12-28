@@ -1352,6 +1352,60 @@ int main() {
             SPX3_TEST_FAIL();
     }
 
+    // MFC TAG_UPDATE_ALL exposes status only after every selected tag completes.
+    {
+        spx3::memory::AddressSpace guest;
+        spx3::spu::State state;
+        spx3::spu::Interpreter cpu(state, &guest);
+        constexpr std::uint32_t firstTag = 3U;
+        constexpr std::uint32_t secondTag = 5U;
+        constexpr std::uint32_t tagMask = (1U << firstTag) | (1U << secondTag);
+        constexpr std::uint32_t countReg = 14U;
+        constexpr std::uint32_t statusReg = 15U;
+        constexpr std::uint32_t channel = spx3::spu::Interpreter::kMfcTagStatus;
+        constexpr std::uint32_t rchcnt = (0x00FU << 21U) | (channel << 7U) | countReg;
+        constexpr std::uint32_t rdch = (0x00DU << 21U) | (channel << 7U) | statusReg;
+        const auto readLane0 = [&state](unsigned reg) {
+            const auto& value = state.reg(reg);
+            return (static_cast<std::uint32_t>(value.bytes[0]) << 24U) |
+                   (static_cast<std::uint32_t>(value.bytes[1]) << 16U) |
+                   (static_cast<std::uint32_t>(value.bytes[2]) << 8U) |
+                   static_cast<std::uint32_t>(value.bytes[3]);
+        };
+        if (!cpu.WriteChannel(spx3::spu::Interpreter::kMfcTagMask, tagMask) ||
+            !cpu.WriteChannel(spx3::spu::Interpreter::kMfcTagUpdate,
+                              spx3::spu::Interpreter::kMfcTagUpdateAll) ||
+            !cpu.WriteChannel(spx3::spu::Interpreter::kMfcTagId, firstTag) ||
+            !cpu.WriteChannel(spx3::spu::Interpreter::kMfcLsa, 0U) ||
+            !cpu.WriteChannel(spx3::spu::Interpreter::kMfcEal, 0x30000000U) ||
+            !cpu.WriteChannel(spx3::spu::Interpreter::kMfcSize, 16U) ||
+            !cpu.WriteChannel(spx3::spu::Interpreter::kMfcCommand,
+                              spx3::spu::Interpreter::kMfcGet) ||
+            cpu.ProcessDma(1U) != 1U ||
+            !state.WriteLocalStore32(0U, rchcnt) ||
+            !state.WriteLocalStore32(4U, rdch) ||
+            !state.WriteLocalStore32(8U, 0U))
+            SPX3_TEST_FAIL();
+
+        if (cpu.Step() != spx3::spu::StepResult::Executed ||
+            readLane0(countReg) != 1U ||
+            cpu.Step() != spx3::spu::StepResult::ChannelBlocked ||
+            state.pc() != 4U)
+            SPX3_TEST_FAIL();
+
+        if (!cpu.WriteChannel(spx3::spu::Interpreter::kMfcTagId, secondTag) ||
+            !cpu.WriteChannel(spx3::spu::Interpreter::kMfcCommand,
+                              spx3::spu::Interpreter::kMfcGet) ||
+            cpu.ProcessDma(1U) != 1U ||
+            cpu.Step() != spx3::spu::StepResult::Executed ||
+            state.pc() != 8U || readLane0(statusReg) != tagMask)
+            SPX3_TEST_FAIL();
+
+        if (cpu.Step() != spx3::spu::StepResult::Stopped ||
+            cpu.CompletedDmaTags() != 0U)
+            SPX3_TEST_FAIL();
+    }
+
     // Runtime parks an SPU on an empty channel and resumes it after host input.
     {
         spx3::memory::AddressSpace guest;
