@@ -807,8 +807,9 @@ void PrepareGameFolderForBoot() {
     std::wstring message = L"Resultado: ";
     message += result.status == spx3::loader::GameLoadStatus::ReadyForPpu ? L"ELF carregado na memória" :
         (result.status == spx3::loader::GameLoadStatus::UnsupportedEncryptedSelf ? L"SELF criptografado não suportado" :
+        (result.status == spx3::loader::GameLoadStatus::UnsupportedPackage ? L"PKG reconhecido, instalação ainda não disponível" :
         (result.status == spx3::loader::GameLoadStatus::MissingExecutable ? L"EBOOT não encontrado" :
-        L"Falha ao preparar executável"));
+        L"Falha ao preparar executável")));
     message += L"\n\n";
     message += Utf8ToWide(result.detail);
     if (result.status == spx3::loader::GameLoadStatus::ReadyForPpu) {
@@ -832,7 +833,7 @@ void OpenGameFile() {
     ofn.hwndOwner = g_main;
     ofn.lpstrFile = path;
     ofn.nMaxFile = MAX_PATH;
-    ofn.lpstrFilter = L"Executáveis PS3 ELF/SELF (*.elf;*.self;*.bin)\0*.elf;*.self;*.bin\0Imagens PS3 (*.iso)\0*.iso\0Todos os arquivos (*.*)\0*.*\0";
+    ofn.lpstrFilter = L"Executáveis PS3 ELF/SELF (*.elf;*.self;*.bin)\0*.elf;*.self;*.bin\0Imagens PS3 (*.iso)\0*.iso\0Pacotes PS3/PSN (*.pkg)\0*.pkg\0Todos os arquivos (*.*)\0*.*\0";
     ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST;
     if (!GetOpenFileNameW(&ofn)) return;
     g_last_path = path;
@@ -841,7 +842,8 @@ void OpenGameFile() {
     const bool isExecutable = _wcsicmp(extension.c_str(), L".elf") == 0 ||
         _wcsicmp(extension.c_str(), L".self") == 0 || _wcsicmp(extension.c_str(), L".bin") == 0;
     const bool isIso = _wcsicmp(extension.c_str(), L".iso") == 0;
-    if (!isExecutable && !isIso) {
+    const bool isPkg = _wcsicmp(extension.c_str(), L".pkg") == 0;
+    if (!isExecutable && !isIso && !isPkg) {
         SetStatus(L"Formato não suportado para carregamento direto.");
         return;
     }
