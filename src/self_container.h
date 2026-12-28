@@ -167,9 +167,26 @@ inline SelfParseResult ReconstructDebugSelfElf(const std::vector<std::uint8_t>& 
         const std::uint64_t dataOffset = SelfBe64(segment);
         const std::uint64_t dataSize = SelfBe64(segment + 8U);
         const std::uint32_t compression = SelfBe32(segment + 16U);
+        // A PT_LOAD with no file bytes is a legitimate zero-fill segment.
+        // If the ELF declares file bytes, however, silently skipping a missing
+        // SELF payload would produce a truncated ELF that looks successfully loaded.
+        if (fileBytes == 0U) {
+            if (dataSize != 0U) {
+                result.status = SelfParseStatus::InvalidElfLayout;
+                result.detail = "SELF provides payload bytes for an empty PT_LOAD segment.";
+                result.elf.clear();
+                return result;
+            }
+            continue;
+        }
+        if (dataSize == 0U || dataOffset < headerSize) {
+            result.status = SelfParseStatus::InvalidElfLayout;
+            result.detail = "SELF PT_LOAD payload is missing or overlaps the SELF header.";
+            result.elf.clear();
+            return result;
+        }
         // Debug/fSELF has no metadata encryption layer. The extension's
         // encryption status is not a retail key/decryption instruction here.
-        if (dataSize == 0U || dataOffset < headerSize) continue;
         if (compression != 1U) {
             result.status = SelfParseStatus::UnsupportedCompression;
             result.detail = "Debug SELF contains a compressed segment; zlib reconstruction is not integrated yet.";
