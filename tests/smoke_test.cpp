@@ -1621,23 +1621,37 @@ int main() {
         put32be(0x1004U, (14U << 26U) | (11U << 21U) | 41U);
         put32be(0x1008U, 0x44000002U);
 
-        const fs::path executable = fs::temp_directory_path() / "spx3-ppu-elf-boot-smoke.elf";
+        const fs::path gameRoot = fs::temp_directory_path() / "spx3-ppu-elf-game-folder-smoke";
+        const fs::path gameDir = gameRoot / "PS3_GAME";
+        const fs::path usrdir = gameDir / "USRDIR";
+        std::error_code removeError;
+        fs::remove_all(gameRoot, removeError);
+        fs::create_directories(usrdir);
         {
-            std::ofstream output(executable, std::ios::binary | std::ios::trunc);
+            std::ofstream output(usrdir / "EBOOT.ELF", std::ios::binary | std::ios::trunc);
             if (!output || !output.write(reinterpret_cast<const char*>(elf.data()),
                                           static_cast<std::streamsize>(elf.size())))
                 SPX3_TEST_FAIL();
         }
+        const auto sfo = MakeFixture();
+        {
+            std::ofstream output(gameDir / "PARAM.SFO", std::ios::binary | std::ios::trunc);
+            if (!output || !output.write(reinterpret_cast<const char*>(sfo.data()),
+                                          static_cast<std::streamsize>(sfo.size())))
+                SPX3_TEST_FAIL();
+        }
         spx3::memory::AddressSpace guest;
         spx3::ppu::State initial{};
-        const auto loaded = spx3::loader::LoadPs3GameExecutable(executable, guest, initial);
-        std::error_code removeError;
-        fs::remove(executable, removeError);
+        const auto loaded = spx3::loader::LoadPs3GameExecutable(gameRoot, guest, initial);
         if (loaded.status != spx3::loader::GameLoadStatus::ReadyForPpu ||
+            loaded.executable != usrdir / "EBOOT.ELF" ||
+            loaded.metadata.title != "Sample PS3 Game" ||
+            loaded.metadata.title_id != "BLUS12345" ||
             loaded.entry != 0x1000U || loaded.loadedBytes != 12U ||
             initial.pc != 0x1000U || initial.gpr[1] == 0U ||
             !guest.IsMapped(0x1000U, 12U, spx3::memory::Access::Read))
             SPX3_TEST_FAIL();
+        fs::remove_all(gameRoot, removeError);
 
         spx3::kernel::SyscallDispatcher services;
         spx3::kernel::ProcessIdentity process{};
