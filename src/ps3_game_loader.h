@@ -9,6 +9,7 @@
 #include "ppu_interpreter.h"
 #include <algorithm>
 #include <cstdint>
+#include <cwctype>
 #include <filesystem>
 #include <fstream>
 #include <limits>
@@ -88,6 +89,22 @@ inline bool InitializePpuProcessContext(memory::AddressSpace& addressSpace,
     state.lr = 0;
     return true;
 }
+inline std::filesystem::path ResolvePs3GameRoot(std::filesystem::path selectedPath) {
+    std::error_code ec;
+    if (std::filesystem::is_regular_file(selectedPath, ec))
+        selectedPath = selectedPath.parent_path();
+    const auto isComponent = [](const std::filesystem::path& path, const wchar_t* expected) {
+        std::wstring value = path.filename().wstring();
+        for (wchar_t& ch : value) ch = static_cast<wchar_t>(std::towupper(ch));
+        return value == expected;
+    };
+    if (isComponent(selectedPath, L"USRDIR"))
+        selectedPath = selectedPath.parent_path();
+    if (isComponent(selectedPath, L"PS3_GAME"))
+        selectedPath = selectedPath.parent_path();
+    return selectedPath;
+}
+
 inline GameLoadResult LoadPs3GameExecutable(const std::filesystem::path& selectedPath,
                                              memory::AddressSpace& addressSpace,
                                              ppu::State& cpuState) {
@@ -104,9 +121,7 @@ inline GameLoadResult LoadPs3GameExecutable(const std::filesystem::path& selecte
         }
     }
     std::error_code ec;
-    std::filesystem::path root = selectedPath;
-    if (std::filesystem::is_regular_file(root, ec)) root = root.parent_path();
-    if (root.filename() == "PS3_GAME") root = root.parent_path();
+    const std::filesystem::path root = ResolvePs3GameRoot(selectedPath);
     const auto sfo = root / "PS3_GAME" / "PARAM.SFO";
     std::vector<unsigned char> sfoBytes;
     if (std::filesystem::is_regular_file(sfo, ec)) {
