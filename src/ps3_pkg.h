@@ -3,6 +3,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <filesystem>
+#include <fstream>
 #include <string>
 #include <vector>
 
@@ -97,6 +99,28 @@ inline Header Inspect(const std::vector<std::uint8_t>& bytes,
     h.status = Status::ReadyForMetadata;
     h.detail = "PKG fixed header and content ID validated. Payload extraction, retail decryption, signature checks, and installation are not implemented.";
     return h;
+}
+
+inline Header InspectFile(const std::filesystem::path& path) {
+    Header failed;
+    std::ifstream file(path, std::ios::binary | std::ios::ate);
+    if (!file) {
+        failed.status = Status::InvalidHeader;
+        failed.detail = "Could not open PKG file.";
+        return failed;
+    }
+    const auto end = file.tellg();
+    if (end < 0) {
+        failed.status = Status::InvalidHeader;
+        failed.detail = "Could not determine PKG file size.";
+        return failed;
+    }
+    const auto size = static_cast<std::uint64_t>(end);
+    std::vector<std::uint8_t> header(0x60U, 0);
+    file.seekg(0, std::ios::beg);
+    file.read(reinterpret_cast<char*>(header.data()), static_cast<std::streamsize>(header.size()));
+    header.resize(static_cast<std::size_t>(file.gcount()));
+    return Inspect(header, size);
 }
 
 } // namespace spx3::pkg
