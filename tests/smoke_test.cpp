@@ -1271,6 +1271,40 @@ int main() {
             SPX3_TEST_FAIL();
     }
 
+    // RCHCNT reports the inbound FIFO depth and RDCH decrements it.
+    {
+        spx3::spu::State state;
+        spx3::spu::Interpreter cpu(state);
+        constexpr std::uint32_t channel = 6U;
+        constexpr std::uint32_t countReg = 8U;
+        constexpr std::uint32_t dataReg = 9U;
+        constexpr std::uint32_t rchcnt = (0x00FU << 21U) | (channel << 7U) | countReg;
+        constexpr std::uint32_t rdch = (0x00DU << 21U) | (channel << 7U) | dataReg;
+        if (!state.WriteLocalStore32(0U, rchcnt) ||
+            !state.WriteLocalStore32(4U, rdch) ||
+            !state.WriteLocalStore32(8U, rchcnt) ||
+            !state.WriteLocalStore32(12U, 0U))
+            SPX3_TEST_FAIL();
+        if (!cpu.TryPushChannel(channel, 0x11223344U) ||
+            !cpu.TryPushChannel(channel, 0x55667788U))
+            SPX3_TEST_FAIL();
+
+        const auto result = cpu.Run(4U);
+        const auto readLane0 = [&state](unsigned reg) {
+            const auto& value = state.reg(reg);
+            return (static_cast<std::uint32_t>(value.bytes[0]) << 24U) |
+                   (static_cast<std::uint32_t>(value.bytes[1]) << 16U) |
+                   (static_cast<std::uint32_t>(value.bytes[2]) << 8U) |
+                   static_cast<std::uint32_t>(value.bytes[3]);
+        };
+        if (result.reason != spx3::spu::RunStop::Stopped ||
+            result.instructions != 4U || result.pc != 12U ||
+            readLane0(countReg) != 1U ||
+            readLane0(dataReg) != 0x11223344U ||
+            cpu.PendingChannelValues(channel) != 1U)
+            SPX3_TEST_FAIL();
+    }
+
     // Runtime SPU creation is capped at the six hardware execution units.
     {
         spx3::memory::AddressSpace guest;
