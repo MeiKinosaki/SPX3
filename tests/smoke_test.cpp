@@ -1665,5 +1665,42 @@ int main() {
             spx3::loader::ResolvePs3GameRoot(usrdir / "EBOOT.BIN") != expected)
             SPX3_TEST_FAIL();
     }
+
+    // Extracted-game discovery: root, PS3_GAME, USRDIR and direct EBOOT
+    // selections must resolve to the same title metadata and executable.
+    {
+        namespace fs = std::filesystem;
+        const fs::path tempRoot = fs::temp_directory_path() / "spx3-extracted-game-smoke";
+        const fs::path game = tempRoot / "PS3_GAME";
+        const fs::path usrdir = game / "USRDIR";
+        std::error_code cleanupError;
+        fs::remove_all(tempRoot, cleanupError);
+        fs::create_directories(usrdir);
+        const auto sfo = MakeFixture();
+        {
+            std::ofstream output(game / "PARAM.SFO", std::ios::binary | std::ios::trunc);
+            if (!output || !output.write(reinterpret_cast<const char*>(sfo.data()),
+                    static_cast<std::streamsize>(sfo.size())))
+                SPX3_TEST_FAIL();
+        }
+        const std::uint8_t invalidExecutable[] = {0U, 1U, 2U, 3U};
+        {
+            std::ofstream output(usrdir / "EBOOT.ELF", std::ios::binary | std::ios::trunc);
+            if (!output || !output.write(reinterpret_cast<const char*>(invalidExecutable),
+                    sizeof(invalidExecutable)))
+                SPX3_TEST_FAIL();
+        }
+        const fs::path selections[] = {tempRoot, game, usrdir, usrdir / "EBOOT.ELF"};
+        for (const auto& selection : selections) {
+            spx3::memory::AddressSpace guest;
+            spx3::ppu::State state{};
+            const auto loaded = spx3::loader::LoadPs3GameExecutable(selection, guest, state);
+            if (loaded.status != spx3::loader::GameLoadStatus::InvalidElf ||
+                loaded.executable != usrdir / "EBOOT.ELF" ||
+                loaded.metadata.title != "Sample PS3 Game")
+                SPX3_TEST_FAIL();
+        }
+        fs::remove_all(tempRoot, cleanupError);
+    }
     return EXIT_SUCCESS;
 }
