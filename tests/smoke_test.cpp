@@ -1323,7 +1323,7 @@ int main() {
             cpu.WriteChannel(spx3::spu::Interpreter::kMfcTagUpdate,
                              spx3::spu::Interpreter::kMfcTagUpdateAny) &&
             cpu.WriteChannel(spx3::spu::Interpreter::kMfcLsa, 0U) &&
-            cpu.WriteChannel(spx3::spu::Interpreter::kMfcEal, 0U) &&
+            cpu.WriteChannel(spx3::spu::Interpreter::kMfcEal, 0x30000000U) &&
             cpu.WriteChannel(spx3::spu::Interpreter::kMfcSize, 16U) &&
             cpu.WriteChannel(spx3::spu::Interpreter::kMfcCommand,
                              spx3::spu::Interpreter::kMfcGet);
