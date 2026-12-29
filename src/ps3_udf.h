@@ -80,6 +80,12 @@ public:
         }
         if (!havePartition || !haveLogical || fsdBlock == 0 ||
             fsdPartition != partitionNumber) return false;
+        // A partition descriptor is untrusted image data. Validate its
+        // complete physical extent before any partition-relative reads.
+        const std::uint64_t partitionEnd =
+            static_cast<std::uint64_t>(partitionStart) + partitionLength;
+        if (partitionEnd < partitionStart ||
+            partitionEnd > imageSize_ / kPs3IsoSectorSize) return false;
         partitionStart_ = partitionStart;
         partitionLength_ = partitionLength;
         partitionNumber_ = partitionNumber;
@@ -107,8 +113,18 @@ public:
             std::vector<unsigned char> directory;
             if (!ReadFile(current, directory, 64U * 1024U * 1024U)) return false;
             bool found = false;
-            for (std::size_t p = 0; p + 38 <= directory.size();) {
-                if (!ValidTagAt(directory, p, 257)) return false;
+            for (std::size_t p = 0; p < directory.size();) {
+                // UDF directory streams may pad the remainder of a logical
+                // block with zeroes before the next File Identifier Descriptor.
+                if (directory[p] == 0U) {
+                    const std::size_t nextBlock =
+                        ((p / kPs3IsoSectorSize) + 1U) * kPs3IsoSectorSize;
+                    if (nextBlock <= p || nextBlock > directory.size()) return false;
+                    p = nextBlock;
+                    continue;
+                }
+                if (directory.size() - p < 38U ||
+                    !ValidTagAt(directory, p, 257)) return false;
                 const unsigned char characteristics = directory[p + 18];
                 const unsigned nameLength = directory[p + 19];
                 const unsigned implLength = Le16(directory, p + 36);
@@ -249,6 +265,10 @@ private:
             if (!byteLength) break;
             if (absolute > imageSize_ || byteLength > imageSize_ - absolute ||
                 total > std::numeric_limits<std::uint64_t>::max() - byteLength) return false;
+            // Only recorded extents contain readable file bytes. Reject
+            // unrecorded/allocated-but-uninitialized extent types rather
+            // than interpreting them as offsets into the image.
+            if ((length >> 30U) != 0U) return false;
             entry.extents.emplace_back(absolute, byteLength);
             total += byteLength;
             p += descriptorSize;
