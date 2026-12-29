@@ -119,7 +119,13 @@ public:
                 if (directory[p] == 0U) {
                     const std::size_t nextBlock =
                         ((p / kPs3IsoSectorSize) + 1U) * kPs3IsoSectorSize;
-                    if (nextBlock <= p || nextBlock > directory.size()) return false;
+                    const std::size_t paddingEnd =
+                        std::min(nextBlock, directory.size());
+                    if (!std::all_of(directory.begin() + p,
+                            directory.begin() + paddingEnd,
+                            [](unsigned char value) { return value == 0U; }))
+                        return false;
+                    if (nextBlock >= directory.size()) break;
                     p = nextBlock;
                     continue;
                 }
