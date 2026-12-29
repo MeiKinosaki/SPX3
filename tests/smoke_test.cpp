@@ -74,6 +74,35 @@ std::vector<unsigned char> MakeFixture() {
 }
 int main() {
 #define SPX3_TEST_FAIL() do { std::fprintf(stderr, "SMOKE_FAIL line %d\\n", __LINE__); return EXIT_FAILURE; } while (false)
+    // AddressSpace multi-range page commits are atomic and their rollback
+    // must preserve pages that existed before the transaction.
+    {
+        spx3::memory::AddressSpace guest({
+            {0x00000000ULL, 256ULL * 1024ULL * 1024ULL, true, true},
+            {0xC0000000ULL, 256ULL * 1024ULL * 1024ULL, true, true},
+            {0xE0000000ULL, 256ULL * 1024ULL, true, true}
+        }, spx3::memory::AddressSpace::kPageSize);
+        std::vector<std::pair<std::uint64_t, std::uint64_t>> tooManyPages{
+            {0x1000U, 16U}, {0x2000U, 16U}
+        };
+        std::vector<std::uint64_t> committed;
+        if (guest.CommitRanges(tooManyPages, committed) ||
+            guest.CommittedBytes() != 0U || !committed.empty())
+            SPX3_TEST_FAIL();
+        const std::uint8_t original = 0xA5U;
+        if (!guest.Write(0x1000U, &original, 1U)) SPX3_TEST_FAIL();
+        const auto priorPageCount = guest.CommittedPageCount();
+        std::vector<std::pair<std::uint64_t, std::uint64_t>> oneNewPage{{0x2000U, 16U}};
+        if (!guest.CommitRanges(oneNewPage, committed) || committed.size() != 1U ||
+            guest.CommittedPageCount() != priorPageCount + 1U)
+            SPX3_TEST_FAIL();
+        guest.RollbackCommittedPages(committed);
+        std::uint8_t preserved = 0U;
+        if (guest.CommittedPageCount() != priorPageCount ||
+            !guest.Read(0x1000U, &preserved, 1U) || preserved != original)
+            SPX3_TEST_FAIL();
+    }
+
     // Plaintext debug SELF reconstruction fixture (not a retail/decryption test).
     {
         std::vector<std::uint8_t> self(268U, 0);
