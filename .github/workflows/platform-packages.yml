@@ -39,6 +39,17 @@ jobs:
       - name: Test
         run: ctest --test-dir build -C Release --output-on-failure
 
+      - name: Linux CLI runtime smoke test
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./build/spx3 --version | grep -F "SPX3 0.1b"
+          ./build/spx3 --help | grep -F "Usage: spx3"
+          ./build/spx3 --platform | tee /tmp/spx3-platform.txt
+          grep -F "AVX baseline required: no" /tmp/spx3-platform.txt
+          grep -F "CPU: x86-64" /tmp/spx3-platform.txt
+
       - name: Create portable package
         run: cpack --config build/CPackConfig.cmake -B dist
 
