@@ -214,9 +214,24 @@ inline GameLoadResult LoadPs3GameExecutable(const std::filesystem::path& selecte
         }
         reservedSegments.push_back(segment.virtualAddress);
     }
+    std::vector<memory::AddressSpace::PageSnapshot> pageSnapshots;
+    if (!addressSpace.SnapshotCommittedPages(loadRanges, pageSnapshots)) {
+        for (const auto base : reservedSegments) addressSpace.UnreserveRange(base);
+        result.status = GameLoadStatus::MemoryLimit;
+        result.detail = "Unable to snapshot pre-existing guest pages for a safe load transaction.";
+        return result;
+    }
+    std::vector<memory::AddressSpace::PageSnapshot> pageSnapshots;
+    if (!addressSpace.SnapshotCommittedPages(loadRanges, pageSnapshots)) {
+        for (auto base : reservations) addressSpace.UnreserveRange(base);
+        result.status = GameLoadStatus::MemoryLimit;
+        result.detail = "Unable to snapshot pre-existing guest pages for a safe ISO load transaction.";
+        return result;
+    }
     std::vector<std::uint64_t> committedPages;
     if (!addressSpace.CommitRanges(loadRanges, committedPages)) {
-        addressSpace.RollbackCommittedPages(committedPages);
+        addressSpace.RestorePageSnapshots(pageSnapshots);
+            addressSpace.RollbackCommittedPages(committedPages);
         for (const auto base : reservedSegments) addressSpace.UnreserveRange(base);
         result.status = GameLoadStatus::MemoryLimit;
         result.detail = "Unable to commit all ELF PT_LOAD pages atomically.";
@@ -229,6 +244,7 @@ inline GameLoadResult LoadPs3GameExecutable(const std::filesystem::path& selecte
         if (segment.fileSize && !addressSpace.Write(segment.virtualAddress,
                 bytes.data() + static_cast<std::size_t>(segment.fileOffset),
                 static_cast<std::size_t>(segment.fileSize))) {
+            addressSpace.RestorePageSnapshots(pageSnapshots);
             addressSpace.RollbackCommittedPages(committedPages);
             for (const auto base : reservedSegments) addressSpace.UnreserveRange(base);
             result.status = GameLoadStatus::MemoryLimit;
@@ -240,7 +256,8 @@ inline GameLoadResult LoadPs3GameExecutable(const std::filesystem::path& selecte
             const auto count = static_cast<std::size_t>(std::min<std::uint64_t>(
                 zeroes.size(), segment.memorySize - cleared));
             if (!addressSpace.Write(segment.virtualAddress + cleared, zeroes.data(), count)) {
-                addressSpace.RollbackCommittedPages(committedPages);
+                addressSpace.RestorePageSnapshots(pageSnapshots);
+            addressSpace.RollbackCommittedPages(committedPages);
                 for (const auto base : reservedSegments) addressSpace.UnreserveRange(base);
                 result.status = GameLoadStatus::MemoryLimit;
                 result.detail = "Guest memory commit limit prevented zero-filling a PT_LOAD BSS range.";
@@ -251,7 +268,8 @@ inline GameLoadResult LoadPs3GameExecutable(const std::filesystem::path& selecte
     }
     if (!InitializePpuProcessContext(addressSpace, cpuState, result.executable, image.entry)) {
         // Roll back only pages created by this load if stack construction fails.
-        addressSpace.RollbackCommittedPages(committedPages);
+        addressSpace.RestorePageSnapshots(pageSnapshots);
+            addressSpace.RollbackCommittedPages(committedPages);
         for (const auto base : reservedSegments) addressSpace.UnreserveRange(base);
         result.status = GameLoadStatus::MemoryLimit;
         result.detail = "Unable to allocate and construct the PPU process initial stack.";
@@ -383,7 +401,8 @@ inline GameLoadResult LoadPs3GameIso(const std::filesystem::path& isoPath,
     }
     std::vector<std::uint64_t> committedPages;
     if (!addressSpace.CommitRanges(loadRanges, committedPages)) {
-        addressSpace.RollbackCommittedPages(committedPages);
+        addressSpace.RestorePageSnapshots(pageSnapshots);
+            addressSpace.RollbackCommittedPages(committedPages);
         for (auto base : reservations) addressSpace.UnreserveRange(base);
         result.status = GameLoadStatus::MemoryLimit;
         result.detail = "Unable to commit all ISO PT_LOAD pages atomically.";
@@ -394,6 +413,7 @@ inline GameLoadResult LoadPs3GameIso(const std::filesystem::path& isoPath,
         if (segment.fileSize && !addressSpace.Write(segment.virtualAddress,
             bytes.data() + static_cast<std::size_t>(segment.fileOffset),
             static_cast<std::size_t>(segment.fileSize))) {
+            addressSpace.RestorePageSnapshots(pageSnapshots);
             addressSpace.RollbackCommittedPages(committedPages);
             for (auto base : reservations) addressSpace.UnreserveRange(base);
             result.status = GameLoadStatus::MemoryLimit;
@@ -405,7 +425,8 @@ inline GameLoadResult LoadPs3GameIso(const std::filesystem::path& isoPath,
             const auto count = static_cast<std::size_t>(std::min<std::uint64_t>(
                 zeroes.size(), segment.memorySize - cleared));
             if (!addressSpace.Write(segment.virtualAddress + cleared, zeroes.data(), count)) {
-                addressSpace.RollbackCommittedPages(committedPages);
+                addressSpace.RestorePageSnapshots(pageSnapshots);
+            addressSpace.RollbackCommittedPages(committedPages);
                 for (auto base : reservations) addressSpace.UnreserveRange(base);
                 result.status = GameLoadStatus::MemoryLimit;
                 result.detail = "Guest memory limit while clearing ISO executable BSS.";
@@ -416,7 +437,8 @@ inline GameLoadResult LoadPs3GameIso(const std::filesystem::path& isoPath,
     }
     if (!InitializePpuProcessContext(addressSpace, cpuState, result.executable, elf.entry)) {
         // Keep ISO loading transactional when PPU stack construction fails.
-        addressSpace.RollbackCommittedPages(committedPages);
+        addressSpace.RestorePageSnapshots(pageSnapshots);
+            addressSpace.RollbackCommittedPages(committedPages);
         for (auto base : reservations) addressSpace.UnreserveRange(base);
         result.status = GameLoadStatus::MemoryLimit;
         result.detail = "Unable to allocate and construct the PPU process initial stack.";
