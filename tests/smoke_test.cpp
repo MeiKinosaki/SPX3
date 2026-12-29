@@ -1856,6 +1856,68 @@ int main() {
                 !stackFailureGuest.ReserveRange(0x2000U, 8U))
                 SPX3_TEST_FAIL();
         }
+        // End-to-end ISO9660 path: extract EBOOT.ELF, map PT_LOAD ranges,
+        // initialize PPU context, then verify executable bytes and BSS.
+        {
+            constexpr std::size_t sector = spx3::kPs3IsoSectorSize;
+            std::vector<unsigned char> disc(26U * sector, 0U);
+            const std::size_t pvd = 16U * sector;
+            disc[pvd] = 1U;
+            std::memcpy(disc.data() + pvd + 1U, "CD001", 5U);
+            disc[pvd + 6U] = 1U;
+            disc[17U * sector] = 255U;
+            std::memcpy(disc.data() + 17U * sector + 1U, "CD001", 5U);
+            disc[17U * sector + 6U] = 1U;
+            const auto putRecord = [&disc](std::size_t at, std::uint32_t lba,
+                    std::uint32_t size, unsigned char flags, const std::string& name) {
+                const std::size_t length = 33U + name.size() + (name.size() % 2U == 0U ? 1U : 0U);
+                disc[at] = static_cast<unsigned char>(length);
+                for (unsigned i = 0; i < 4U; ++i) {
+                    disc[at + 2U + i] = static_cast<unsigned char>(lba >> (8U * i));
+                    disc[at + 6U + i] = static_cast<unsigned char>(lba >> (8U * (3U - i)));
+                    disc[at + 10U + i] = static_cast<unsigned char>(size >> (8U * i));
+                    disc[at + 14U + i] = static_cast<unsigned char>(size >> (8U * (3U - i)));
+                }
+                disc[at + 25U] = flags;
+                disc[at + 32U] = static_cast<unsigned char>(name.size());
+                std::copy(name.begin(), name.end(), disc.begin() + at + 33U);
+                return length;
+            };
+            putRecord(pvd + 156U, 18U, sector, 2U, std::string(1U, '\\0'));
+            std::size_t at = 18U * sector;
+            at += putRecord(at, 18U, sector, 2U, std::string(1U, '\\0'));
+            at += putRecord(at, 18U, sector, 2U, std::string(1U, '\\1'));
+            at += putRecord(at, 19U, sector, 2U, "PS3_GAME");
+            at = 19U * sector;
+            at += putRecord(at, 19U, sector, 2U, std::string(1U, '\\0'));
+            at += putRecord(at, 18U, sector, 2U, std::string(1U, '\\1'));
+            at += putRecord(at, 20U, sector, 2U, "USRDIR");
+            at = 20U * sector;
+            at += putRecord(at, 20U, sector, 2U, std::string(1U, '\\0'));
+            at += putRecord(at, 19U, sector, 2U, std::string(1U, '\\1'));
+            putRecord(at, 21U, static_cast<std::uint32_t>(elf.size()), 0U, "EBOOT.ELF;1");
+            std::copy(elf.begin(), elf.end(), disc.begin() + 21U * sector);
+
+            const fs::path isoPath = fs::temp_directory_path() / "spx3-ps3-iso-loader-smoke.iso";
+            {
+                std::ofstream output(isoPath, std::ios::binary | std::ios::trunc);
+                if (!output || !output.write(reinterpret_cast<const char*>(disc.data()),
+                        static_cast<std::streamsize>(disc.size())))
+                    SPX3_TEST_FAIL();
+            }
+            spx3::memory::AddressSpace isoGuest;
+            spx3::ppu::State isoState{};
+            const auto isoLoaded = spx3::loader::LoadPs3GameIso(isoPath, isoGuest, isoState);
+            std::array<std::uint8_t, 8U> isoBss{};
+            if (isoLoaded.status != spx3::loader::GameLoadStatus::ReadyForPpu ||
+                isoLoaded.entry != 0x1000U || isoLoaded.loadedBytes != 28U ||
+                isoState.pc != 0x1000U || isoState.gpr[1] == 0U ||
+                !isoGuest.Read(0x100CU, isoBss.data(), isoBss.size()) ||
+                !std::all_of(isoBss.begin(), isoBss.end(), [](std::uint8_t v) { return v == 0U; }))
+                SPX3_TEST_FAIL();
+            fs::remove(isoPath, removeError);
+        }
+
         fs::remove_all(gameRoot, removeError);
 
         spx3::kernel::SyscallDispatcher services;
