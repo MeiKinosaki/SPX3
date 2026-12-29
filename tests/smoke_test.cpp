@@ -1737,6 +1737,25 @@ int main() {
             if (rejected.status != spx3::loader::GameLoadStatus::AddressNotMapped)
                 SPX3_TEST_FAIL();
         }
+        {
+            // If a later PT_LOAD reservation conflicts, earlier reservations
+            // must be rolled back and no segment bytes may have been committed.
+            auto overlappingSegments = elf;
+            const std::uint64_t overlapAddress = 0x1000ULL;
+            for (unsigned i = 0; i < 8U; ++i)
+                overlappingSegments[136U + i] =
+                    static_cast<std::uint8_t>(overlapAddress >> ((7U - i) * 8U));
+            if (!writeFixture(overlappingSegments)) SPX3_TEST_FAIL();
+            spx3::memory::AddressSpace rejectedGuest;
+            spx3::ppu::State rejectedState{};
+            const auto rejected = spx3::loader::LoadPs3GameExecutable(
+                gameRoot, rejectedGuest, rejectedState);
+            if (rejected.status != spx3::loader::GameLoadStatus::AddressNotMapped ||
+                rejectedGuest.CommittedBytes() != 0U ||
+                !rejectedGuest.ReserveRange(0x1000U, 20U))
+                SPX3_TEST_FAIL();
+            if (!rejectedGuest.UnreserveRange(0x1000U)) SPX3_TEST_FAIL();
+        }
         fs::remove_all(gameRoot, removeError);
 
         spx3::kernel::SyscallDispatcher services;
