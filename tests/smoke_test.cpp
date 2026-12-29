@@ -1915,6 +1915,28 @@ int main() {
                 !isoGuest.Read(0x100CU, isoBss.data(), isoBss.size()) ||
                 !std::all_of(isoBss.begin(), isoBss.end(), [](std::uint8_t v) { return v == 0U; }))
                 SPX3_TEST_FAIL();
+
+            // Force initial-stack allocation to fail after ISO segments have
+            // been written; existing guest bytes and reservations must roll back.
+            spx3::memory::AddressSpace constrainedIsoGuest;
+            const std::uint8_t isoMarker = 0xA7U;
+            if (!constrainedIsoGuest.Write(0x1000U, &isoMarker, 1U))
+                SPX3_TEST_FAIL();
+            std::uint32_t isoArena = 0U;
+            if (!constrainedIsoGuest.Allocate(256ULL * 1024ULL * 1024ULL,
+                    0x10000ULL, isoArena))
+                SPX3_TEST_FAIL();
+            spx3::ppu::State failedIsoState{};
+            const auto failedIso = spx3::loader::LoadPs3GameIso(
+                isoPath, constrainedIsoGuest, failedIsoState);
+            std::uint8_t restoredIsoMarker = 0U;
+            if (failedIso.status != spx3::loader::GameLoadStatus::MemoryLimit ||
+                constrainedIsoGuest.CommittedBytes() != spx3::memory::AddressSpace::kPageSize ||
+                !constrainedIsoGuest.Read(0x1000U, &restoredIsoMarker, 1U) ||
+                restoredIsoMarker != isoMarker ||
+                !constrainedIsoGuest.ReserveRange(0x1000U, 20U) ||
+                !constrainedIsoGuest.ReserveRange(0x2000U, 8U))
+                SPX3_TEST_FAIL();
             fs::remove(isoPath, removeError);
         }
 
