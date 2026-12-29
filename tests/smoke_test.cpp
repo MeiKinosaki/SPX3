@@ -1883,18 +1883,18 @@ int main() {
                 std::copy(name.begin(), name.end(), disc.begin() + at + 33U);
                 return length;
             };
-            putRecord(pvd + 156U, 18U, sector, 2U, std::string(1U, '\\0'));
+            putRecord(pvd + 156U, 18U, sector, 2U, std::string(1U, '\0'));
             std::size_t at = 18U * sector;
-            at += putRecord(at, 18U, sector, 2U, std::string(1U, '\\0'));
-            at += putRecord(at, 18U, sector, 2U, std::string(1U, '\\1'));
+            at += putRecord(at, 18U, sector, 2U, std::string(1U, '\0'));
+            at += putRecord(at, 18U, sector, 2U, std::string(1U, '\1'));
             at += putRecord(at, 19U, sector, 2U, "PS3_GAME");
             at = 19U * sector;
-            at += putRecord(at, 19U, sector, 2U, std::string(1U, '\\0'));
-            at += putRecord(at, 18U, sector, 2U, std::string(1U, '\\1'));
+            at += putRecord(at, 19U, sector, 2U, std::string(1U, '\0'));
+            at += putRecord(at, 18U, sector, 2U, std::string(1U, '\1'));
             at += putRecord(at, 20U, sector, 2U, "USRDIR");
             at = 20U * sector;
-            at += putRecord(at, 20U, sector, 2U, std::string(1U, '\\0'));
-            at += putRecord(at, 19U, sector, 2U, std::string(1U, '\\1'));
+            at += putRecord(at, 20U, sector, 2U, std::string(1U, '\0'));
+            at += putRecord(at, 19U, sector, 2U, std::string(1U, '\1'));
             putRecord(at, 21U, static_cast<std::uint32_t>(elf.size()), 0U, "EBOOT.ELF;1");
             std::copy(elf.begin(), elf.end(), disc.begin() + 21U * sector);
 
