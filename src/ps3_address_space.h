@@ -116,6 +116,26 @@ public:
  }
 
 
+ // Check the page-rounded commit cost for a set of disjoint guest ranges
+ // before a loader starts modifying guest memory.
+ bool CanCommitRanges(const std::vector<std::pair<std::uint64_t, std::uint64_t>>& ranges) const noexcept {
+  std::vector<std::uint64_t> required;
+  try {
+   for (const auto& range : ranges) {
+    const auto base = range.first, size = range.second;
+    if (!size || size > UINT64_MAX - base) return false;
+    const auto first = base / kPageSize;
+    const auto last = (base + size - 1U) / kPageSize;
+    if (last - first > maxPages_) return false;
+    for (auto page = first; page <= last; ++page)
+     if (pages_.find(page) == pages_.end()) required.push_back(page);
+   }
+   std::sort(required.begin(), required.end());
+   required.erase(std::unique(required.begin(), required.end()), required.end());
+  } catch (...) { return false; }
+  return required.size() <= maxPages_ - std::min(pages_.size(), maxPages_);
+ }
+
  bool ReserveRange(std::uint64_t base, std::uint64_t size) noexcept {
   if (!size || !IsMapped(base, static_cast<std::size_t>(size), Access::Write) ||
       size > UINT64_MAX - base) return false;
