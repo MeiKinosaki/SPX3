@@ -1618,7 +1618,7 @@ int main() {
     // LV2 thread-exit syscall. This validates the loader/runtime seam, not retail SELF.
     {
         namespace fs = std::filesystem;
-        std::vector<std::uint8_t> elf(0x1000U + 12U, 0U);
+        std::vector<std::uint8_t> elf(0x2000U + 4U, 0U);
         const auto put16be = [&elf](std::size_t p, std::uint16_t v) {
             elf[p] = static_cast<std::uint8_t>(v >> 8U);
             elf[p + 1U] = static_cast<std::uint8_t>(v);
@@ -1635,14 +1635,22 @@ int main() {
         elf[4] = 2U; elf[5] = 2U; elf[6] = 1U;
         put16be(16U, 2U); put16be(18U, 21U); put32be(20U, 1U);
         put64be(24U, 0x1000U); put64be(32U, 64U);
-        put16be(52U, 64U); put16be(54U, 56U); put16be(56U, 1U);
+        put16be(52U, 64U); put16be(54U, 56U); put16be(56U, 2U);
+        // Executable text segment.
         put32be(64U, 1U); put32be(68U, 5U);
         put64be(72U, 0x1000U); put64be(80U, 0x1000U);
         put64be(96U, 12U); put64be(104U, 20U); put64be(112U, 0x1000U);
+        // Separate writable data segment with a four-byte BSS tail.
+        put32be(120U, 1U); put32be(124U, 6U);
+        put64be(128U, 0x2000U); put64be(136U, 0x2000U);
+        put64be(144U, 0x2000U); put64be(152U, 4U);
+        put64be(160U, 8U); put64be(168U, 0x1000U);
         // addi r3,r0,0x1234 ; addi r11,r0,41 ; sc
         put32be(0x1000U, (14U << 26U) | (3U << 21U) | 0x1234U);
         put32be(0x1004U, (14U << 26U) | (11U << 21U) | 41U);
         put32be(0x1008U, 0x44000002U);
+        elf[0x2000U]=0xDEU; elf[0x2001U]=0xADU;
+        elf[0x2002U]=0xBEU; elf[0x2003U]=0xEFU;
 
         const fs::path gameRoot = fs::temp_directory_path() / "spx3-ppu-elf-game-folder-smoke";
         const fs::path gameDir = gameRoot / "PS3_GAME";
@@ -1670,7 +1678,7 @@ int main() {
             loaded.executable != usrdir / "EBOOT.ELF" ||
             loaded.metadata.title != "Sample PS3 Game" ||
             loaded.metadata.title_id != "BLUS12345" ||
-            loaded.entry != 0x1000U || loaded.loadedBytes != 20U ||
+            loaded.entry != 0x1000U || loaded.loadedBytes != 28U ||
             initial.pc != 0x1000U || initial.gpr[1] == 0U ||
             !guest.IsMapped(0x1000U, 20U, spx3::memory::Access::Read))
             SPX3_TEST_FAIL();
@@ -1679,6 +1687,13 @@ int main() {
         bss.fill(0xFFU);
         if (!guest.Read(0x100CU, bss.data(), bss.size()) ||
             !std::all_of(bss.begin(), bss.end(), [](std::uint8_t value) { return value == 0U; }))
+            SPX3_TEST_FAIL();
+        // The second PT_LOAD is independently mapped and its BSS tail is zeroed.
+        std::array<std::uint8_t, 8U> dataSegment{};
+        dataSegment.fill(0xFFU);
+        const std::uint8_t expectedData[] = {0xDEU, 0xADU, 0xBEU, 0xEFU, 0U, 0U, 0U, 0U};
+        if (!guest.Read(0x2000U, dataSegment.data(), dataSegment.size()) ||
+            !std::equal(dataSegment.begin(), dataSegment.end(), std::begin(expectedData)))
             SPX3_TEST_FAIL();
         // Reject malformed entry points and PT_LOAD ranges before execution.
         const auto writeFixture = [&usrdir](const std::vector<std::uint8_t>& fixture) {
