@@ -100,9 +100,8 @@ public:
     bool FindFile(const std::string& path, UdfFileEntry& result) const {
         if (!readAt_ || path.empty()) return false;
         UdfFileEntry current;
-        current.logicalBlock = rootBlock_;
-        current.partition = rootPartition_;
-        current.directory = true;
+        if (!ReadFileEntry(rootBlock_, rootPartition_, current) ||
+            !current.directory) return false;
         std::size_t pos = 0;
         while (pos < path.size()) {
             while (pos < path.size() && (path[pos] == '/' || path[pos] == '\\')) ++pos;
