@@ -250,6 +250,8 @@ inline GameLoadResult LoadPs3GameExecutable(const std::filesystem::path& selecte
         }
     }
     if (!InitializePpuProcessContext(addressSpace, cpuState, result.executable, image.entry)) {
+        // Roll back only pages created by this load if stack construction fails.
+        addressSpace.RollbackCommittedPages(committedPages);
         for (const auto base : reservedSegments) addressSpace.UnreserveRange(base);
         result.status = GameLoadStatus::MemoryLimit;
         result.detail = "Unable to allocate and construct the PPU process initial stack.";
@@ -413,6 +415,8 @@ inline GameLoadResult LoadPs3GameIso(const std::filesystem::path& isoPath,
         }
     }
     if (!InitializePpuProcessContext(addressSpace, cpuState, result.executable, elf.entry)) {
+        // Keep ISO loading transactional when PPU stack construction fails.
+        addressSpace.RollbackCommittedPages(committedPages);
         for (auto base : reservations) addressSpace.UnreserveRange(base);
         result.status = GameLoadStatus::MemoryLimit;
         result.detail = "Unable to allocate and construct the PPU process initial stack.";
