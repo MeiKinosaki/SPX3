@@ -689,6 +689,23 @@ int main() {
         corruptFidUdf.FindFile("PS3_GAME/USRDIR/EBOOT.ELF", rejectedUdfFile))
         SPX3_TEST_FAIL();
 
+    // The descriptor tag checksum is independent of its descriptor CRC.
+    // Reject a FID whose tag header was modified without recomputing the checksum.
+    auto corruptUdfFidTag = validUdf;
+    corruptUdfFidTag[rootFid + 4U] ^= 0x01U;
+    const spx3::IsoReadAt corruptUdfFidTagReadAt = [&corruptUdfFidTag](
+            uint64_t offset, size_t length, std::vector<unsigned char>& output) {
+        if (offset > corruptUdfFidTag.size() ||
+            length > corruptUdfFidTag.size() - offset) return false;
+        output.assign(corruptUdfFidTag.begin() + static_cast<size_t>(offset),
+            corruptUdfFidTag.begin() + static_cast<size_t>(offset) + length);
+        return true;
+    };
+    spx3::UdfVolume corruptFidTagUdf;
+    if (!corruptFidTagUdf.Open(corruptUdfFidTagReadAt, corruptUdfFidTag.size()) ||
+        corruptFidTagUdf.FindFile("PS3_GAME/USRDIR/EBOOT.ELF", rejectedUdfFile))
+        SPX3_TEST_FAIL();
+
     const auto tooSmall = spx3::InspectPs3Iso(isoProbe, 16 * spx3::kPs3IsoSectorSize);
     if (tooSmall.filesystem != spx3::Ps3IsoFilesystem::Unknown) SPX3_TEST_FAIL();
     udfProbe[anchor + 4] ^= 0xFF;
