@@ -706,6 +706,25 @@ int main() {
         corruptFidTagUdf.FindFile("PS3_GAME/USRDIR/EBOOT.ELF", rejectedUdfFile))
         SPX3_TEST_FAIL();
 
+    // Unsupported CS0 compression identifiers must not resolve to a path name,
+    // even when the descriptor CRC and tag checksum are otherwise valid.
+    auto unsupportedUdfNameCompression = validUdf;
+    unsupportedUdfNameCompression[rootFid + 38U] = 0xFFU;
+    finishTag(unsupportedUdfNameCompression, rootFid, 257U, udfSector);
+    const spx3::IsoReadAt unsupportedUdfNameReadAt = [&unsupportedUdfNameCompression](
+            uint64_t offset, size_t length, std::vector<unsigned char>& output) {
+        if (offset > unsupportedUdfNameCompression.size() ||
+            length > unsupportedUdfNameCompression.size() - offset) return false;
+        output.assign(unsupportedUdfNameCompression.begin() + static_cast<size_t>(offset),
+            unsupportedUdfNameCompression.begin() + static_cast<size_t>(offset) + length);
+        return true;
+    };
+    spx3::UdfVolume unsupportedNameUdf;
+    if (!unsupportedNameUdf.Open(unsupportedUdfNameReadAt,
+            unsupportedUdfNameCompression.size()) ||
+        unsupportedNameUdf.FindFile("PS3_GAME/USRDIR/EBOOT.ELF", rejectedUdfFile))
+        SPX3_TEST_FAIL();
+
     const auto tooSmall = spx3::InspectPs3Iso(isoProbe, 16 * spx3::kPs3IsoSectorSize);
     if (tooSmall.filesystem != spx3::Ps3IsoFilesystem::Unknown) SPX3_TEST_FAIL();
     udfProbe[anchor + 4] ^= 0xFF;
