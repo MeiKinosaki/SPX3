@@ -247,28 +247,34 @@ private:
         std::uint64_t total = 0;
         while (remain) {
             std::uint32_t length = 0;
+            std::uint32_t extentLocation = 0;
             std::uint64_t absolute = 0;
             std::size_t descriptorSize = 0;
             if (allocationType == 0 && remain >= 8) {
                 length = std::uint32_t(p[0]) | (std::uint32_t(p[1]) << 8) |
                     (std::uint32_t(p[2]) << 16) | (std::uint32_t(p[3]) << 24);
-                const auto location = std::uint32_t(p[4]) | (std::uint32_t(p[5]) << 8) |
+                extentLocation = std::uint32_t(p[4]) | (std::uint32_t(p[5]) << 8) |
                     (std::uint32_t(p[6]) << 16) | (std::uint32_t(p[7]) << 24);
-                absolute = (static_cast<std::uint64_t>(partitionStart_) + location) * kPs3IsoSectorSize;
+                absolute = (static_cast<std::uint64_t>(partitionStart_) + extentLocation) * kPs3IsoSectorSize;
                 descriptorSize = 8;
             } else if (allocationType == 1 && remain >= 16) {
                 length = std::uint32_t(p[0]) | (std::uint32_t(p[1]) << 8) |
                     (std::uint32_t(p[2]) << 16) | (std::uint32_t(p[3]) << 24);
-                const auto location = std::uint32_t(p[4]) | (std::uint32_t(p[5]) << 8) |
+                extentLocation = std::uint32_t(p[4]) | (std::uint32_t(p[5]) << 8) |
                     (std::uint32_t(p[6]) << 16) | (std::uint32_t(p[7]) << 24);
                 const auto part = static_cast<std::uint16_t>(p[8] | (std::uint16_t(p[9]) << 8));
                 if (part != partitionNumber_) return false;
-                absolute = (static_cast<std::uint64_t>(partitionStart_) + location) * kPs3IsoSectorSize;
+                absolute = (static_cast<std::uint64_t>(partitionStart_) + extentLocation) * kPs3IsoSectorSize;
                 descriptorSize = 16;
             } else return false;
             const std::uint32_t byteLength = length & 0x3fffffffU;
             if (!byteLength) break;
-            if (absolute > imageSize_ || byteLength > imageSize_ - absolute ||
+            const std::uint64_t extentBlocks =
+                (static_cast<std::uint64_t>(byteLength) + kPs3IsoSectorSize - 1U) /
+                kPs3IsoSectorSize;
+            if (extentLocation >= partitionLength_ ||
+                extentBlocks > static_cast<std::uint64_t>(partitionLength_ - extentLocation) ||
+                absolute > imageSize_ || byteLength > imageSize_ - absolute ||
                 total > std::numeric_limits<std::uint64_t>::max() - byteLength) return false;
             // Only recorded extents contain readable file bytes. Reject
             // unrecorded/allocated-but-uninitialized extent types rather
