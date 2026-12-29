@@ -1954,6 +1954,27 @@ int main() {
                 truncatedGuest.CommittedBytes() != 0U)
                 SPX3_TEST_FAIL();
             fs::remove(truncatedIsoPath, removeError);
+
+            // A structurally valid ISO with a non-ELF EBOOT must be rejected
+            // before guest pages or PPU state are committed.
+            auto invalidElfDisc = disc;
+            invalidElfDisc[21U * sector] = 0U;
+            const fs::path invalidElfIsoPath = fs::temp_directory_path() /
+                "spx3-ps3-iso-invalid-elf-smoke.iso";
+            {
+                std::ofstream output(invalidElfIsoPath, std::ios::binary | std::ios::trunc);
+                if (!output || !output.write(reinterpret_cast<const char*>(invalidElfDisc.data()),
+                        static_cast<std::streamsize>(invalidElfDisc.size())))
+                    SPX3_TEST_FAIL();
+            }
+            spx3::memory::AddressSpace invalidElfGuest;
+            spx3::ppu::State invalidElfState{};
+            const auto invalidElfResult = spx3::loader::LoadPs3GameIso(
+                invalidElfIsoPath, invalidElfGuest, invalidElfState);
+            if (invalidElfResult.status != spx3::loader::GameLoadStatus::InvalidElf ||
+                invalidElfGuest.CommittedBytes() != 0U)
+                SPX3_TEST_FAIL();
+            fs::remove(invalidElfIsoPath, removeError);
             fs::remove(isoPath, removeError);
         }
 
