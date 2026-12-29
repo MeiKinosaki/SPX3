@@ -614,6 +614,44 @@ int main() {
     std::error_code udfCleanupError;
     std::filesystem::remove(udfIsoPath, udfCleanupError);
 
+    // Reject file extents that escape the mounted physical partition, even
+    // when the referenced bytes would still fall inside the ISO image.
+    auto escapingUdfExtent = validUdf;
+    const size_t ebootEntry = partition + 8U * udfSector;
+    put32(escapingUdfExtent, ebootEntry + 180U, 99U);
+    finishTag(escapingUdfExtent, ebootEntry, 261U, udfSector);
+    const spx3::IsoReadAt escapingUdfReadAt = [&escapingUdfExtent](uint64_t offset,
+            size_t length, std::vector<unsigned char>& output) {
+        if (offset > escapingUdfExtent.size() ||
+            length > escapingUdfExtent.size() - offset) return false;
+        output.assign(escapingUdfExtent.begin() + static_cast<size_t>(offset),
+            escapingUdfExtent.begin() + static_cast<size_t>(offset) + length);
+        return true;
+    };
+    spx3::UdfVolume escapingUdf;
+    spx3::UdfFileEntry rejectedUdfFile;
+    if (!escapingUdf.Open(escapingUdfReadAt, escapingUdfExtent.size()) ||
+        escapingUdf.FindFile("PS3_GAME/USRDIR/EBOOT.ELF", rejectedUdfFile))
+        SPX3_TEST_FAIL();
+
+    // Unsupported allocation descriptor formats must not be interpreted as
+    // short recorded extents.
+    auto unsupportedUdfAllocation = validUdf;
+    put16(unsupportedUdfAllocation, ebootEntry + 34U, 3U);
+    finishTag(unsupportedUdfAllocation, ebootEntry, 261U, udfSector);
+    const spx3::IsoReadAt unsupportedUdfReadAt = [&unsupportedUdfAllocation](
+            uint64_t offset, size_t length, std::vector<unsigned char>& output) {
+        if (offset > unsupportedUdfAllocation.size() ||
+            length > unsupportedUdfAllocation.size() - offset) return false;
+        output.assign(unsupportedUdfAllocation.begin() + static_cast<size_t>(offset),
+            unsupportedUdfAllocation.begin() + static_cast<size_t>(offset) + length);
+        return true;
+    };
+    spx3::UdfVolume unsupportedUdf;
+    if (!unsupportedUdf.Open(unsupportedUdfReadAt, unsupportedUdfAllocation.size()) ||
+        unsupportedUdf.FindFile("PS3_GAME/USRDIR/EBOOT.ELF", rejectedUdfFile))
+        SPX3_TEST_FAIL();
+
     const auto tooSmall = spx3::InspectPs3Iso(isoProbe, 16 * spx3::kPs3IsoSectorSize);
     if (tooSmall.filesystem != spx3::Ps3IsoFilesystem::Unknown) SPX3_TEST_FAIL();
     udfProbe[anchor + 4] ^= 0xFF;
