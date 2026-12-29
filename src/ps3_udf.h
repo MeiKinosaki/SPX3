@@ -251,13 +251,17 @@ private:
         const auto tag = Le16(fe, 0);
         if ((tag != 261 && tag != 266) || !ValidTag(fe, tag)) return false;
         const bool extendedEntry = tag == 266;
-        const std::size_t fixedSize = extendedEntry ? 220U : 176U;
+        // ECMA-167 Extended File Entry has a 216-byte fixed portion:
+        // lengthOfExtendedAttributes at byte 208, lengthOfAllocationDescriptors
+        // at byte 212, followed by the allocation descriptors at byte 216.
+        // A standard File Entry uses 176/168/172 respectively.
+        const std::size_t fixedSize = extendedEntry ? 216U : 176U;
         if (fe.size() < fixedSize) return false;
         const auto flags = Le16(fe, 34);
         const unsigned allocationType = flags & 7U;
         const std::uint64_t infoLength = Le64(fe, 56);
-        const std::uint32_t extAttrLength = Le32(fe, extendedEntry ? 212 : 168);
-        const std::uint32_t allocLength = Le32(fe, extendedEntry ? 216 : 172);
+        const std::uint32_t extAttrLength = Le32(fe, extendedEntry ? 208 : 168);
+        const std::uint32_t allocLength = Le32(fe, extendedEntry ? 212 : 172);
         const std::size_t allocPos = fixedSize + static_cast<std::size_t>(extAttrLength);
         if (allocPos > fe.size() || allocLength > fe.size() - allocPos) return false;
         UdfFileEntry entry;
