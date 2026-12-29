@@ -36,6 +36,7 @@ public:
         std::uint16_t partitionNumber = 0;
         std::uint32_t fsdBlock = 0;
         std::uint16_t fsdPartition = 0;
+        std::uint16_t mappedPartition = 0;
         bool havePartition = false, haveLogical = false;
         for (std::size_t p = 0; p + 16 <= sequence.size();) {
             const std::uint32_t id = Le16(sequence, p);
@@ -67,10 +68,13 @@ public:
                     if (length < 2 || length > end - cursor) return false;
                     if (type == 1 && length == 6) {
                         const auto part = Le16(sequence, cursor + 4);
-                        if (!havePartition || part == partitionNumber) {
-                            partitionNumber = part;
-                            haveLogical = true;
-                        }
+                        // This reader currently supports one physical
+                        // partition. Keep the logical map separate until the
+                        // whole descriptor sequence has been scanned: an LVD
+                        // may precede its Partition Descriptor.
+                        if (haveLogical && mappedPartition != part) return false;
+                        mappedPartition = part;
+                        haveLogical = true;
                     }
                     cursor += length;
                 }
@@ -79,7 +83,8 @@ public:
             p += kPs3IsoSectorSize;
         }
         if (!havePartition || !haveLogical || fsdBlock == 0 ||
-            fsdPartition != partitionNumber) return false;
+            mappedPartition != partitionNumber || fsdPartition != partitionNumber)
+            return false;
         // A partition descriptor is untrusted image data. Validate its
         // complete physical extent before any partition-relative reads.
         const std::uint64_t partitionEnd =
