@@ -1547,6 +1547,33 @@ int main() {
             SPX3_TEST_FAIL();
     }
 
+    // Snapshot/restore preserves pre-existing guest bytes across a failed
+    // loader transaction, including when ranges share a committed page.
+    {
+        spx3::memory::AddressSpace guest;
+        const std::uint8_t original[] = {0x12U, 0x34U, 0x56U, 0x78U};
+        const std::uint8_t replacement[] = {0xAAU, 0xBBU, 0xCCU, 0xDDU};
+        if (!guest.Write(0x1FFEU, original, sizeof(original))) SPX3_TEST_FAIL();
+        const std::vector<std::pair<std::uint64_t, std::uint64_t>> ranges = {
+            {0x1FFEU, 4U}, {0x1000U, 0x1000U}, {0x1FFEU, 4U}
+        };
+        std::vector<spx3::memory::AddressSpace::PageSnapshot> snapshots;
+        if (!guest.SnapshotCommittedPages(ranges, snapshots) ||
+            snapshots.size() != 1U) SPX3_TEST_FAIL();
+        if (!guest.Write(0x1FFEU, replacement, sizeof(replacement))) SPX3_TEST_FAIL();
+        guest.RestorePageSnapshots(snapshots);
+        std::uint8_t observed[sizeof(original)]{};
+        if (!guest.Read(0x1FFEU, observed, sizeof(observed)) ||
+            !std::equal(std::begin(observed), std::end(observed), std::begin(original)) ||
+            guest.CommittedPageCount() != 1U) SPX3_TEST_FAIL();
+        const std::vector<std::pair<std::uint64_t, std::uint64_t>> invalidRange = {
+            {0x1000U, UINT64_MAX}
+        };
+        std::vector<spx3::memory::AddressSpace::PageSnapshot> rejectedSnapshots;
+        if (guest.SnapshotCommittedPages(invalidRange, rejectedSnapshots) ||
+            !rejectedSnapshots.empty()) SPX3_TEST_FAIL();
+    }
+
     // SPU DMA fixed ring preserves FIFO capacity and wraps without heap allocation.
     {
         spx3::spu::State state;
