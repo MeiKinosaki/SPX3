@@ -1804,6 +1804,24 @@ int main() {
                 constrainedGuest.CommittedBytes() != 0U)
                 SPX3_TEST_FAIL();
         }
+        // Exhaust the LV2 allocation arena so PT_LOAD mapping succeeds but
+        // PPU stack allocation fails. The loader must undo its own page commits
+        // and release its segment reservations without touching prior memory.
+        {
+            spx3::memory::AddressSpace stackFailureGuest;
+            std::uint32_t arenaBlock = 0;
+            if (!stackFailureGuest.Allocate(256ULL * 1024ULL * 1024ULL,
+                    0x10000ULL, arenaBlock))
+                SPX3_TEST_FAIL();
+            spx3::ppu::State failedState{};
+            const auto failed = spx3::loader::LoadPs3GameExecutable(
+                gameRoot, stackFailureGuest, failedState);
+            if (failed.status != spx3::loader::GameLoadStatus::MemoryLimit ||
+                stackFailureGuest.CommittedBytes() != 0U ||
+                !stackFailureGuest.ReserveRange(0x1000U, 20U) ||
+                !stackFailureGuest.ReserveRange(0x2000U, 8U))
+                SPX3_TEST_FAIL();
+        }
         fs::remove_all(gameRoot, removeError);
 
         spx3::kernel::SyscallDispatcher services;
