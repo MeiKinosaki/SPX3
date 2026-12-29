@@ -671,6 +671,24 @@ int main() {
         unrecordedUdf.FindFile("PS3_GAME/USRDIR/EBOOT.ELF", rejectedUdfFile))
         SPX3_TEST_FAIL();
 
+    // Directory File Identifier Descriptors are untrusted metadata too:
+    // changing a name byte without updating its descriptor CRC must stop traversal.
+    auto corruptUdfFid = validUdf;
+    const size_t rootFid = partition + 3U * udfSector;
+    corruptUdfFid[rootFid + 39U] ^= 0x01U;
+    const spx3::IsoReadAt corruptUdfFidReadAt = [&corruptUdfFid](
+            uint64_t offset, size_t length, std::vector<unsigned char>& output) {
+        if (offset > corruptUdfFid.size() ||
+            length > corruptUdfFid.size() - offset) return false;
+        output.assign(corruptUdfFid.begin() + static_cast<size_t>(offset),
+            corruptUdfFid.begin() + static_cast<size_t>(offset) + length);
+        return true;
+    };
+    spx3::UdfVolume corruptFidUdf;
+    if (!corruptFidUdf.Open(corruptUdfFidReadAt, corruptUdfFid.size()) ||
+        corruptFidUdf.FindFile("PS3_GAME/USRDIR/EBOOT.ELF", rejectedUdfFile))
+        SPX3_TEST_FAIL();
+
     const auto tooSmall = spx3::InspectPs3Iso(isoProbe, 16 * spx3::kPs3IsoSectorSize);
     if (tooSmall.filesystem != spx3::Ps3IsoFilesystem::Unknown) SPX3_TEST_FAIL();
     udfProbe[anchor + 4] ^= 0xFF;
