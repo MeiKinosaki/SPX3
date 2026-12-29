@@ -82,13 +82,13 @@ int main(int argc, char** argv) {
         return 0;
     }
     if (argc > 1 && std::string_view(argv[1]) == "--help") {
-        std::cout << "SPX3 experimental PS3 emulator\\n"
-                     "Usage: spx3 [--help|--version|--platform|--gui|--gui-smoke-test|--load <game-path>]\\n";
+        std::cout << "SPX3 experimental PS3 emulator\n"
+                     "Usage: spx3 [--help|--version|--platform|--gui|--gui-smoke-test|--load <game-path>]\n";
         return 0;
     }
     if (argc > 1 && std::string_view(argv[1]) == "--load") {
         if (argc < 3) {
-            std::cerr << "Usage: spx3 --load <game-path>\\n";
+            std::cerr << "Usage: spx3 --load <game-path>\n";
             return 2;
         }
         const std::filesystem::path gamePath = std::filesystem::u8path(argv[2]);
@@ -99,17 +99,17 @@ int main(int argc, char** argv) {
         const auto loaded = isIso
             ? loader::LoadPs3GameIso(gamePath, guestMemory, cpuState)
             : loader::LoadPs3GameExecutable(gamePath, guestMemory, cpuState);
-        std::cout << "SPX3 game loader\\n"
-                  << "Path: " << gamePath.u8string() << '\\n'
-                  << "Status: " << static_cast<int>(loaded.status) << '\\n'
-                  << "Detail: " << loaded.detail << '\\n';
+        std::cout << "SPX3 game loader\n"
+                  << "Path: " << gamePath.u8string() << '\n'
+                  << "Status: " << static_cast<int>(loaded.status) << '\n'
+                  << "Detail: " << loaded.detail << '\n';
         if (!loaded.executable.empty())
-            std::cout << "Executable: " << loaded.executable.u8string() << '\\n';
+            std::cout << "Executable: " << loaded.executable.u8string() << '\n';
         if (loaded.entry)
-            std::cout << "PPU entry: 0x" << std::hex << loaded.entry << std::dec << '\\n';
-        std::cout << "Guest bytes mapped: " << loaded.loadedBytes << '\\n';
+            std::cout << "PPU entry: 0x" << std::hex << loaded.entry << std::dec << '\n';
+        std::cout << "Guest bytes mapped: " << loaded.loadedBytes << '\n';
         if (loaded.status == loader::GameLoadStatus::ReadyForPpu) {
-            std::cout << "Result: executable mapped; CPU execution and game boot are not started.\\n";
+            std::cout << "Result: executable mapped; CPU execution and game boot are not started.\n";
             return 0;
         }
         return 1;
