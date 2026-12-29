@@ -3,6 +3,7 @@
 #include <filesystem>
 #include <fstream>
 #include "ps3_iso.h"
+#include "ps3_udf.h"
 #include "ps3_iso_metadata.h"
 #include "memory_budget.h"
 #include "platform_target.h"
@@ -416,6 +417,20 @@ int main() {
     const auto udfResult = spx3::InspectPs3Iso(udfProbe, udfProbe.size());
     if (udfResult.filesystem != spx3::Ps3IsoFilesystem::Udf ||
         !udfResult.has_udf_anchor) SPX3_TEST_FAIL();
+
+    // Recognition alone is not a mount: malformed anchor contents and a
+    // truncated image must not be accepted as a usable UDF volume.
+    const spx3::IsoReadAt udfReadAt = [&udfProbe](std::uint64_t offset,
+            std::size_t length, std::vector<unsigned char>& output) {
+        if (offset > udfProbe.size() || length > udfProbe.size() - offset) return false;
+        output.assign(udfProbe.begin() + static_cast<std::size_t>(offset),
+            udfProbe.begin() + static_cast<std::size_t>(offset) + length);
+        return true;
+    };
+    spx3::UdfVolume malformedUdf;
+    if (malformedUdf.Open(udfReadAt, udfProbe.size())) SPX3_TEST_FAIL();
+    spx3::UdfVolume truncatedUdf;
+    if (truncatedUdf.Open(udfReadAt, 256ULL * spx3::kPs3IsoSectorSize)) SPX3_TEST_FAIL();
 
     const auto tooSmall = spx3::InspectPs3Iso(isoProbe, 16 * spx3::kPs3IsoSectorSize);
     if (tooSmall.filesystem != spx3::Ps3IsoFilesystem::Unknown) SPX3_TEST_FAIL();
