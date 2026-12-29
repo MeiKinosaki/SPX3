@@ -37,7 +37,7 @@ public:
         std::uint32_t fsdBlock = 0;
         std::uint16_t fsdPartition = 0;
         std::uint16_t mappedPartition = 0;
-        bool havePartition = false, haveLogical = false;
+        bool havePartition = false, haveLogical = false, haveFsd = false;
         for (std::size_t p = 0; p + 16 <= sequence.size();) {
             const std::uint32_t id = Le16(sequence, p);
             if (id == 8) break;
@@ -56,9 +56,15 @@ public:
                 const std::uint32_t contentsLength = Le32(sequence, p + 248);
                 const std::uint32_t contentsBlock = Le32(sequence, p + 252);
                 const std::uint16_t contentsPartition = Le16(sequence, p + 256);
-                if (contentsLength && contentsPartition == partitionNumber) {
+                if (contentsLength) {
+                    // The LVD can precede the Partition Descriptor. Retain
+                    // the FSD long_ad now and validate its partition after
+                    // the complete descriptor sequence has been scanned.
+                    if (haveFsd && (fsdBlock != contentsBlock ||
+                                    fsdPartition != contentsPartition)) return false;
                     fsdBlock = contentsBlock;
                     fsdPartition = contentsPartition;
+                    haveFsd = true;
                 }
                 const std::size_t maps = p + 440;
                 std::size_t cursor = maps, end = maps + mapLength;
@@ -82,7 +88,7 @@ public:
             }
             p += kPs3IsoSectorSize;
         }
-        if (!havePartition || !haveLogical || fsdBlock == 0 ||
+        if (!havePartition || !haveLogical || !haveFsd ||
             mappedPartition != partitionNumber || fsdPartition != partitionNumber)
             return false;
         // A partition descriptor is untrusted image data. Validate its
