@@ -81,9 +81,9 @@ int main() {
             {0x00000000ULL, 256ULL * 1024ULL * 1024ULL, true, true},
             {0xC0000000ULL, 256ULL * 1024ULL * 1024ULL, true, true},
             {0xE0000000ULL, 256ULL * 1024ULL, true, true}
-        }, spx3::memory::AddressSpace::kPageSize);
+        }, 2U * spx3::memory::AddressSpace::kPageSize);
         std::vector<std::pair<std::uint64_t, std::uint64_t>> tooManyPages{
-            {0x1000U, 16U}, {0x2000U, 16U}
+            {0x1000U, 16U}, {0x2000U, 16U}, {0x3000U, 16U}
         };
         std::vector<std::uint64_t> committed;
         if (guest.CommitRanges(tooManyPages, committed) ||
