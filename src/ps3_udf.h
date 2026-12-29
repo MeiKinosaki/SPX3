@@ -42,10 +42,22 @@ public:
             const std::uint32_t id = Le16(sequence, p);
             if (id == 8) break;
             if (id == 5 && p + 196 <= sequence.size() && ValidTagAt(sequence, p, 5)) {
-                partitionNumber = Le16(sequence, p + 22);
-                partitionStart = Le32(sequence, p + 188);
-                partitionLength = Le32(sequence, p + 192);
-                havePartition = partitionLength != 0;
+                const std::uint16_t descriptorPartition = Le16(sequence, p + 22);
+                const std::uint32_t descriptorStart = Le32(sequence, p + 188);
+                const std::uint32_t descriptorLength = Le32(sequence, p + 192);
+                if (!descriptorLength) return false;
+                // A VDS may contain more than one Partition Descriptor, but
+                // this implementation supports exactly one physical partition.
+                // Reject conflicting duplicates instead of silently allowing
+                // the last descriptor to redefine the mounted address range.
+                if (havePartition &&
+                    (partitionNumber != descriptorPartition ||
+                     partitionStart != descriptorStart ||
+                     partitionLength != descriptorLength)) return false;
+                partitionNumber = descriptorPartition;
+                partitionStart = descriptorStart;
+                partitionLength = descriptorLength;
+                havePartition = true;
             } else if (id == 6 && p + 446 <= sequence.size() &&
                        ValidTagAt(sequence, p, 6)) {
                 const std::uint32_t blockSize = Le32(sequence, p + 212);
