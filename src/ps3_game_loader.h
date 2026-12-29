@@ -214,6 +214,14 @@ inline GameLoadResult LoadPs3GameExecutable(const std::filesystem::path& selecte
         }
         reservedSegments.push_back(segment.virtualAddress);
     }
+    std::vector<std::uint64_t> committedPages;
+    if (!addressSpace.CommitRanges(loadRanges, committedPages)) {
+        addressSpace.RollbackCommittedPages(committedPages);
+        for (const auto base : reservedSegments) addressSpace.UnreserveRange(base);
+        result.status = GameLoadStatus::MemoryLimit;
+        result.detail = "Unable to commit all ELF PT_LOAD pages atomically.";
+        return result;
+    }
     // Populate PT_LOAD file data and explicitly zero each BSS tail. Chunking avoids
     // allocating a second buffer proportional to the largest segment on low-memory PCs.
     const std::vector<std::uint8_t> zeroes(64U * 1024U, 0);
@@ -221,6 +229,7 @@ inline GameLoadResult LoadPs3GameExecutable(const std::filesystem::path& selecte
         if (segment.fileSize && !addressSpace.Write(segment.virtualAddress,
                 bytes.data() + static_cast<std::size_t>(segment.fileOffset),
                 static_cast<std::size_t>(segment.fileSize))) {
+            addressSpace.RollbackCommittedPages(committedPages);
             for (const auto base : reservedSegments) addressSpace.UnreserveRange(base);
             result.status = GameLoadStatus::MemoryLimit;
             result.detail = "Guest memory commit limit prevented loading a PT_LOAD segment.";
@@ -231,6 +240,7 @@ inline GameLoadResult LoadPs3GameExecutable(const std::filesystem::path& selecte
             const auto count = static_cast<std::size_t>(std::min<std::uint64_t>(
                 zeroes.size(), segment.memorySize - cleared));
             if (!addressSpace.Write(segment.virtualAddress + cleared, zeroes.data(), count)) {
+                addressSpace.RollbackCommittedPages(committedPages);
                 for (const auto base : reservedSegments) addressSpace.UnreserveRange(base);
                 result.status = GameLoadStatus::MemoryLimit;
                 result.detail = "Guest memory commit limit prevented zero-filling a PT_LOAD BSS range.";
@@ -369,11 +379,20 @@ inline GameLoadResult LoadPs3GameIso(const std::filesystem::path& isoPath,
         }
         reservations.push_back(segment.virtualAddress);
     }
+    std::vector<std::uint64_t> committedPages;
+    if (!addressSpace.CommitRanges(loadRanges, committedPages)) {
+        addressSpace.RollbackCommittedPages(committedPages);
+        for (auto base : reservations) addressSpace.UnreserveRange(base);
+        result.status = GameLoadStatus::MemoryLimit;
+        result.detail = "Unable to commit all ISO PT_LOAD pages atomically.";
+        return result;
+    }
     const std::vector<std::uint8_t> zeroes(64U * 1024U, 0);
     for (const auto& segment : elf.loadSegments) {
         if (segment.fileSize && !addressSpace.Write(segment.virtualAddress,
             bytes.data() + static_cast<std::size_t>(segment.fileOffset),
             static_cast<std::size_t>(segment.fileSize))) {
+            addressSpace.RollbackCommittedPages(committedPages);
             for (auto base : reservations) addressSpace.UnreserveRange(base);
             result.status = GameLoadStatus::MemoryLimit;
             result.detail = "Guest memory limit while mapping ISO executable.";
@@ -384,6 +403,7 @@ inline GameLoadResult LoadPs3GameIso(const std::filesystem::path& isoPath,
             const auto count = static_cast<std::size_t>(std::min<std::uint64_t>(
                 zeroes.size(), segment.memorySize - cleared));
             if (!addressSpace.Write(segment.virtualAddress + cleared, zeroes.data(), count)) {
+                addressSpace.RollbackCommittedPages(committedPages);
                 for (auto base : reservations) addressSpace.UnreserveRange(base);
                 result.status = GameLoadStatus::MemoryLimit;
                 result.detail = "Guest memory limit while clearing ISO executable BSS.";
