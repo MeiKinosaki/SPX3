@@ -324,11 +324,14 @@ inline GameLoadResult LoadPs3GameIso(const std::filesystem::path& isoPath,
                 if (udf.ReadFile(udfSfo, sfoBytes, 4U * 1024U * 1024U))
                     result.metadata = ParseParamSfo(sfoBytes);
             }
-            if (udf.FindFile("PS3_GAME/USRDIR/EBOOT.BIN", udfExecutable) ||
-                udf.FindFile("PS3_GAME/USRDIR/EBOOT.ELF", udfExecutable)) {
+            // Prefer the usual PS3 EBOOT.BIN name, but do not let a
+            // present yet unreadable BIN entry hide a usable plain ELF.
+            if (udf.FindFile("PS3_GAME/USRDIR/EBOOT.BIN", udfExecutable))
                 extracted = udf.ReadFile(udfExecutable, bytes);
-                usedUdf = extracted;
-            }
+            if (!extracted &&
+                udf.FindFile("PS3_GAME/USRDIR/EBOOT.ELF", udfExecutable))
+                extracted = udf.ReadFile(udfExecutable, bytes);
+            usedUdf = extracted;
         }
     }
     if (!extracted) {
