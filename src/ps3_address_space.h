@@ -136,6 +136,45 @@ public:
   return required.size() <= maxPages_ - std::min(pages_.size(), maxPages_);
  }
 
+ // Atomically commit all pages touched by a collection of guest ranges.
+ // Only pages created by this call are reported, so callers can safely roll
+ // them back without disturbing memory that existed before the operation.
+ bool CommitRanges(const std::vector<std::pair<std::uint64_t, std::uint64_t>>& ranges,
+                   std::vector<std::uint64_t>& newlyCommitted) noexcept {
+  std::vector<std::uint64_t> required;
+  try {
+   for (const auto& range : ranges) {
+    const auto base = range.first, size = range.second;
+    if (!size || size > UINT64_MAX - base ||
+        !IsMapped(base, static_cast<std::size_t>(size), Access::Write)) return false;
+    const auto first = base / kPageSize;
+    const auto last = (base + size - 1U) / kPageSize;
+    if (last - first > maxPages_) return false;
+    for (auto page = first; page <= last; ++page)
+     if (pages_.find(page) == pages_.end()) required.push_back(page);
+   }
+   std::sort(required.begin(), required.end());
+   required.erase(std::unique(required.begin(), required.end()), required.end());
+  } catch (...) { return false; }
+  if (required.size() > maxPages_ - std::min(pages_.size(), maxPages_)) return false;
+  std::vector<std::uint64_t> committed;
+  try {
+   committed.reserve(required.size());
+   for (const auto page : required) {
+    const auto inserted = pages_.try_emplace(page).second;
+    if (inserted) committed.push_back(page);
+   }
+  } catch (...) {
+   for (const auto page : committed) pages_.erase(page);
+   return false;
+  }
+  newlyCommitted.insert(newlyCommitted.end(), committed.begin(), committed.end());
+  return true;
+ }
+ void RollbackCommittedPages(const std::vector<std::uint64_t>& pageNumbers) noexcept {
+  for (const auto page : pageNumbers) pages_.erase(page);
+ }
+
  bool ReserveRange(std::uint64_t base, std::uint64_t size) noexcept {
   if (!size || !IsMapped(base, static_cast<std::size_t>(size), Access::Write) ||
       size > UINT64_MAX - base) return false;
