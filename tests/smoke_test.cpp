@@ -1686,9 +1686,6 @@ int main() {
             return output && output.write(reinterpret_cast<const char*>(fixture.data()),
                 static_cast<std::streamsize>(fixture.size()));
         };
-        auto misalignedEntry = elf;
-        put64be(24U, 0x1001U);
-        misalignedEntry = elf;
         {
             auto invalid = elf;
             const auto putInvalidEntry = [&invalid](std::size_t p, std::uint64_t v) {
