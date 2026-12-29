@@ -59,6 +59,10 @@ if(SPX3_BUILD_TESTS)
   target_compile_features(spx3_pkg_format_test PRIVATE cxx_std_17)
   target_include_directories(spx3_pkg_format_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
   add_test(NAME spx3_pkg_format_test COMMAND spx3_pkg_format_test)
+  # Exercise the public CLI loader route with a deterministic missing-path case.
+  add_test(NAME spx3_cli_loader_missing_path
+    COMMAND spx3 --load "${CMAKE_CURRENT_BINARY_DIR}/spx3_nonexistent_game_fixture")
+  set_tests_properties(spx3_cli_loader_missing_path PROPERTIES WILL_FAIL TRUE)
 endif()
 
 set(CPACK_PACKAGE_NAME "SPX3")
