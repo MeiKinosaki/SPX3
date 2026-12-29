@@ -250,7 +250,7 @@ inline GameLoadResult LoadPs3GameExecutable(const std::filesystem::path& selecte
                 zeroes.size(), segment.memorySize - cleared));
             if (!addressSpace.Write(segment.virtualAddress + cleared, zeroes.data(), count)) {
                 addressSpace.RestorePageSnapshots(pageSnapshots);
-        addressSpace.RollbackCommittedPages(committedPages);
+                addressSpace.RollbackCommittedPages(committedPages);
                 for (const auto base : reservedSegments) addressSpace.UnreserveRange(base);
                 result.status = GameLoadStatus::MemoryLimit;
                 result.detail = "Guest memory commit limit prevented zero-filling a PT_LOAD BSS range.";
@@ -426,7 +426,7 @@ inline GameLoadResult LoadPs3GameIso(const std::filesystem::path& isoPath,
                 zeroes.size(), segment.memorySize - cleared));
             if (!addressSpace.Write(segment.virtualAddress + cleared, zeroes.data(), count)) {
                 addressSpace.RestorePageSnapshots(pageSnapshots);
-        addressSpace.RollbackCommittedPages(committedPages);
+                addressSpace.RollbackCommittedPages(committedPages);
                 for (auto base : reservations) addressSpace.UnreserveRange(base);
                 result.status = GameLoadStatus::MemoryLimit;
                 result.detail = "Guest memory limit while clearing ISO executable BSS.";
