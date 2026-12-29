@@ -192,8 +192,11 @@ inline GameLoadResult LoadPs3GameExecutable(const std::filesystem::path& selecte
         result.detail = "ELF entry point is not aligned or is not inside an executable PT_LOAD segment.";
         return result;
     }
-    if (total > addressSpace.MaximumCommittedBytes() -
-            std::min(addressSpace.CommittedBytes(), addressSpace.MaximumCommittedBytes())) {
+    std::vector<std::pair<std::uint64_t, std::uint64_t>> loadRanges;
+    loadRanges.reserve(image.loadSegments.size());
+    for (const auto& segment : image.loadSegments)
+        loadRanges.emplace_back(segment.virtualAddress, segment.memorySize);
+    if (!addressSpace.CanCommitRanges(loadRanges)) {
         result.status = GameLoadStatus::MemoryLimit;
         result.detail = "PT_LOAD memory requirement exceeds the remaining guest-memory commit budget.";
         return result;
@@ -347,8 +350,11 @@ inline GameLoadResult LoadPs3GameIso(const std::filesystem::path& isoPath,
         result.detail = "ELF entry point is invalid or not executable.";
         return result;
     }
-    if (total > addressSpace.MaximumCommittedBytes() -
-        std::min(addressSpace.CommittedBytes(), addressSpace.MaximumCommittedBytes())) {
+    std::vector<std::pair<std::uint64_t, std::uint64_t>> loadRanges;
+    loadRanges.reserve(elf.loadSegments.size());
+    for (const auto& segment : elf.loadSegments)
+        loadRanges.emplace_back(segment.virtualAddress, segment.memorySize);
+    if (!addressSpace.CanCommitRanges(loadRanges)) {
         result.status = GameLoadStatus::MemoryLimit;
         result.detail = "ELF exceeds the remaining guest-memory budget.";
         return result;
