@@ -432,6 +432,128 @@ int main() {
     spx3::UdfVolume truncatedUdf;
     if (truncatedUdf.Open(udfReadAt, 256ULL * spx3::kPs3IsoSectorSize)) SPX3_TEST_FAIL();
 
+    // Positive UDF fixture: mount a physical partition and traverse a
+    // three-level PS3_GAME/USRDIR tree to read EBOOT.ELF.
+    const size_t udfSector = spx3::kPs3IsoSectorSize;
+    std::vector<unsigned char> validUdf(500U * udfSector, 0);
+    const auto put16 = [](std::vector<unsigned char>& b, size_t p, uint16_t v) {
+        b[p] = static_cast<unsigned char>(v); b[p + 1] = static_cast<unsigned char>(v >> 8);
+    };
+    const auto put32 = [](std::vector<unsigned char>& b, size_t p, uint32_t v) {
+        for (unsigned i = 0; i < 4; ++i) b[p + i] = static_cast<unsigned char>(v >> (8U * i));
+    };
+    const auto put64 = [&put32](std::vector<unsigned char>& b, size_t p, uint64_t v) {
+        put32(b, p, static_cast<uint32_t>(v)); put32(b, p + 4, static_cast<uint32_t>(v >> 32));
+    };
+    const auto udfCrc = [](const unsigned char* data, size_t length) {
+        uint16_t crc = 0;
+        for (size_t i = 0; i < length; ++i) {
+            crc ^= static_cast<uint16_t>(data[i]) << 8;
+            for (unsigned bit = 0; bit < 8; ++bit)
+                crc = (crc & 0x8000) ? static_cast<uint16_t>((crc << 1) ^ 0x1021) :
+                                       static_cast<uint16_t>(crc << 1);
+        }
+        return crc;
+    };
+    const auto finishTag = [&put16, &udfCrc](std::vector<unsigned char>& b,
+            size_t at, uint16_t id, size_t descriptorLength) {
+        put16(b, at, id); put16(b, at + 2, 2);
+        put16(b, at + 6, 1);
+        put16(b, at + 10, static_cast<uint16_t>(descriptorLength - 16));
+        put16(b, at + 8, udfCrc(b.data() + at + 16, descriptorLength - 16));
+        unsigned sum = 0;
+        for (size_t i = 0; i < 16; ++i) if (i != 4) sum += b[at + i];
+        b[at + 4] = static_cast<unsigned char>(sum);
+    };
+    const size_t udfAnchor = 256U * udfSector;
+    put32(validUdf, udfAnchor + 16, static_cast<uint32_t>(3U * udfSector));
+    put32(validUdf, udfAnchor + 20, 300);
+    finishTag(validUdf, udfAnchor, 2, udfSector);
+
+    const size_t vds = 300U * udfSector;
+    // Partition Descriptor, partition number 0, physical blocks 400..499.
+    put16(validUdf, vds + 22, 0);
+    put32(validUdf, vds + 188, 400);
+    put32(validUdf, vds + 192, 100);
+    finishTag(validUdf, vds, 5, udfSector);
+    // Logical Volume Descriptor with one Type-1 physical partition map.
+    const size_t lvd = vds + udfSector;
+    put32(validUdf, lvd + 212, static_cast<uint32_t>(udfSector));
+    put32(validUdf, lvd + 248, static_cast<uint32_t>(udfSector));
+    put32(validUdf, lvd + 252, 1); // FSD, partition-relative block 1
+    put16(validUdf, lvd + 256, 0);
+    put32(validUdf, lvd + 264, 6);
+    put32(validUdf, lvd + 268, 1);
+    validUdf[lvd + 440] = 1; validUdf[lvd + 441] = 6;
+    put16(validUdf, lvd + 442, 1); put16(validUdf, lvd + 444, 0);
+    finishTag(validUdf, lvd, 6, udfSector);
+    finishTag(validUdf, vds + 2U * udfSector, 8, udfSector);
+
+    const size_t partition = 400U * udfSector;
+    const size_t fsd = partition + udfSector;
+    put32(validUdf, fsd + 404, 2); // root directory ICB
+    put16(validUdf, fsd + 408, 0);
+    finishTag(validUdf, fsd, 256, udfSector);
+
+    const auto putFileEntry = [&](uint32_t relativeBlock, bool directory,
+            uint64_t informationLength, uint32_t dataBlock, uint32_t dataLength) {
+        const size_t at = partition + static_cast<size_t>(relativeBlock) * udfSector;
+        validUdf[at + 27] = directory ? 4 : 5;
+        put16(validUdf, at + 34, 0); // short allocation descriptors
+        put64(validUdf, at + 56, informationLength);
+        put32(validUdf, at + 168, 0);
+        put32(validUdf, at + 172, 8);
+        put32(validUdf, at + 176, dataLength);
+        put32(validUdf, at + 180, dataBlock);
+        finishTag(validUdf, at, 261, udfSector);
+    };
+    putFileEntry(2, true, udfSector, 3, static_cast<uint32_t>(udfSector));
+    putFileEntry(4, true, udfSector, 5, static_cast<uint32_t>(udfSector));
+    putFileEntry(6, true, udfSector, 7, static_cast<uint32_t>(udfSector));
+    putFileEntry(8, false, 4, 9, 4);
+
+    const auto putFid = [&](uint32_t directoryBlock, size_t& cursor,
+            const std::string& name, uint32_t targetBlock) {
+        const size_t at = partition + static_cast<size_t>(directoryBlock) * udfSector + cursor;
+        const size_t rawLength = 38U + 1U + name.size();
+        const size_t recordLength = (rawLength + 3U) & ~size_t(3U);
+        put32(validUdf, at + 20, static_cast<uint32_t>(udfSector));
+        put32(validUdf, at + 24, targetBlock);
+        put16(validUdf, at + 28, 0);
+        validUdf[at + 19] = static_cast<unsigned char>(1U + name.size());
+        validUdf[at + 38] = 8; // CS0, 8-bit characters
+        for (size_t i = 0; i < name.size(); ++i)
+            validUdf[at + 39 + i] = static_cast<unsigned char>(name[i]);
+        finishTag(validUdf, at, 257, recordLength);
+        cursor += recordLength;
+    };
+    size_t rootCursor = 0, gameCursor = 0, usrCursor = 0;
+    putFid(3, rootCursor, "PS3_GAME", 4);
+    putFid(5, gameCursor, "USRDIR", 6);
+    putFid(7, usrCursor, "EBOOT.ELF", 8);
+    validUdf[partition + 9U * udfSector] = 0x7f;
+    validUdf[partition + 9U * udfSector + 1] = 'E';
+    validUdf[partition + 9U * udfSector + 2] = 'L';
+    validUdf[partition + 9U * udfSector + 3] = 'F';
+
+    const spx3::IsoReadAt validUdfReadAt = [&validUdf](uint64_t offset,
+            size_t length, std::vector<unsigned char>& output) {
+        if (offset > validUdf.size() || length > validUdf.size() - offset) return false;
+        output.assign(validUdf.begin() + static_cast<size_t>(offset),
+            validUdf.begin() + static_cast<size_t>(offset) + length);
+        return true;
+    };
+    spx3::UdfVolume mountedUdf;
+    if (!mountedUdf.Open(validUdfReadAt, validUdf.size())) SPX3_TEST_FAIL();
+    spx3::UdfFileEntry udfEboot;
+    if (!mountedUdf.FindFile("PS3_GAME/USRDIR/EBOOT.ELF", udfEboot) ||
+        udfEboot.directory || udfEboot.informationLength != 4) SPX3_TEST_FAIL();
+    std::vector<unsigned char> extractedUdfEboot;
+    if (!mountedUdf.ReadFile(udfEboot, extractedUdfEboot) ||
+        extractedUdfEboot.size() != 4 || extractedUdfEboot[0] != 0x7f ||
+        extractedUdfEboot[1] != 'E' || extractedUdfEboot[2] != 'L' ||
+        extractedUdfEboot[3] != 'F') SPX3_TEST_FAIL();
+
     const auto tooSmall = spx3::InspectPs3Iso(isoProbe, 16 * spx3::kPs3IsoSectorSize);
     if (tooSmall.filesystem != spx3::Ps3IsoFilesystem::Unknown) SPX3_TEST_FAIL();
     udfProbe[anchor + 4] ^= 0xFF;
