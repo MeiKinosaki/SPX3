@@ -1937,6 +1937,23 @@ int main() {
                 !constrainedIsoGuest.ReserveRange(0x1000U, 20U) ||
                 !constrainedIsoGuest.ReserveRange(0x2000U, 8U))
                 SPX3_TEST_FAIL();
+            // Truncated image must fail before changing guest memory.
+            const fs::path truncatedIsoPath = fs::temp_directory_path() /
+                "spx3-ps3-iso-truncated-smoke.iso";
+            {
+                std::ofstream output(truncatedIsoPath, std::ios::binary | std::ios::trunc);
+                const auto truncatedBytes = static_cast<std::streamsize>(17U * sector);
+                if (!output || !output.write(reinterpret_cast<const char*>(disc.data()), truncatedBytes))
+                    SPX3_TEST_FAIL();
+            }
+            spx3::memory::AddressSpace truncatedGuest;
+            spx3::ppu::State truncatedState{};
+            const auto truncatedResult = spx3::loader::LoadPs3GameIso(
+                truncatedIsoPath, truncatedGuest, truncatedState);
+            if (truncatedResult.status != spx3::loader::GameLoadStatus::MissingExecutable ||
+                truncatedGuest.CommittedBytes() != 0U)
+                SPX3_TEST_FAIL();
+            fs::remove(truncatedIsoPath, removeError);
             fs::remove(isoPath, removeError);
         }
 
