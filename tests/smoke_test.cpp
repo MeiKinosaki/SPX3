@@ -1750,7 +1750,9 @@ int main() {
             spx3::ppu::State rejectedState{};
             const auto rejected = spx3::loader::LoadPs3GameExecutable(
                 gameRoot, rejectedGuest, rejectedState);
-            if (rejected.status != spx3::loader::GameLoadStatus::AddressNotMapped ||
+            // The ELF parser rejects overlapping PT_LOAD ranges before the
+            // address-space reservation phase, so no reservation or page may leak.
+            if (rejected.status != spx3::loader::GameLoadStatus::InvalidElf ||
                 rejectedGuest.CommittedBytes() != 0U ||
                 !rejectedGuest.ReserveRange(0x1000U, 20U))
                 SPX3_TEST_FAIL();
