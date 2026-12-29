@@ -1756,6 +1756,23 @@ int main() {
                 SPX3_TEST_FAIL();
             if (!rejectedGuest.UnreserveRange(0x1000U)) SPX3_TEST_FAIL();
         }
+        {
+            // Two tiny PT_LOAD segments occupy distinct 4 KiB pages. A byte-sum
+            // preflight would accept 28 bytes under a 4 KiB budget, then partially
+            // commit the first page before failing on the second.
+            if (!writeFixture(elf)) SPX3_TEST_FAIL();
+            spx3::memory::AddressSpace constrainedGuest({
+                {0x00000000ULL, 256ULL * 1024ULL * 1024ULL, true, true},
+                {0xC0000000ULL, 256ULL * 1024ULL * 1024ULL, true, true},
+                {0xE0000000ULL, 256ULL * 1024ULL, true, true}
+            }, spx3::memory::AddressSpace::kPageSize);
+            spx3::ppu::State constrainedState{};
+            const auto rejected = spx3::loader::LoadPs3GameExecutable(
+                gameRoot, constrainedGuest, constrainedState);
+            if (rejected.status != spx3::loader::GameLoadStatus::MemoryLimit ||
+                constrainedGuest.CommittedBytes() != 0U)
+                SPX3_TEST_FAIL();
+        }
         fs::remove_all(gameRoot, removeError);
 
         spx3::kernel::SyscallDispatcher services;
