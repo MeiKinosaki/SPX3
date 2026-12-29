@@ -23,6 +23,13 @@
 - Expanded `src/ppu_interpreter.h` with `dcbz` using the Cell PPU's 128-byte cache-block size, plus host sequentially-consistent fences for `sync` and `eieio`. `dcbz` validates the complete aligned block before zeroing guest memory and raises a data-storage exception on an unmapped destination. The fence instructions preserve host ordering but do not model Cell cache-coherency, DMA visibility, or device-specific ordering; the PPU remains partial. No build, tests, or game boot are claimed.
 # SPX3
 
+## Linux x86-64 desktop frontend
+
+The Linux build includes a small X11 window when X11 development support is available at build time. Launch `spx3` or `spx3 --gui` inside an X11 desktop session; press Q or Esc to close. If no X11 display is available, the program prints its terminal status instead. The command-line options `--help`, `--version`, and `--platform` remain available.
+
+This is an initial window/frontend foundation only. It does not yet provide a game library, file picker, game boot flow, RSX presentation, or validated commercial-game execution. CI compiles the X11 path and checks window initialization using Xvfb; that is not equivalent to testing a full desktop session.
+
+
 **Development milestone: v0.1b — 26% overall progress**
 
 
