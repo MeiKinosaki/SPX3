@@ -159,6 +159,8 @@ public:
   if (required.size() > maxPages_ - std::min(pages_.size(), maxPages_)) return false;
   std::vector<std::uint64_t> committed;
   try {
+   if (required.size() > newlyCommitted.max_size() - newlyCommitted.size()) return false;
+   newlyCommitted.reserve(newlyCommitted.size() + required.size());
    committed.reserve(required.size());
    for (const auto page : required) {
     const auto inserted = pages_.try_emplace(page).second;
