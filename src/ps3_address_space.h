@@ -136,6 +136,50 @@ public:
   return required.size() <= maxPages_ - std::min(pages_.size(), maxPages_);
  }
 
+ // A compact rollback image for pages that were already committed before
+ // a loader transaction. Uncommitted pages are represented by absence and
+ // are handled separately by RollbackCommittedPages.
+ struct PageSnapshot {
+  std::uint64_t pageNumber = 0;
+  std::array<std::uint8_t, kPageSize> bytes{};
+ };
+ bool SnapshotCommittedPages(
+     const std::vector<std::pair<std::uint64_t, std::uint64_t>>& ranges,
+     std::vector<PageSnapshot>& snapshots) const noexcept {
+  std::vector<std::uint64_t> pageNumbers;
+  try {
+   for (const auto& range : ranges) {
+    const auto base = range.first, size = range.second;
+    if (!size || size > UINT64_MAX - base ||
+        !IsMapped(base, static_cast<std::size_t>(size), Access::Write)) return false;
+    const auto first = base / kPageSize;
+    const auto last = (base + size - 1U) / kPageSize;
+    if (last - first > maxPages_) return false;
+    for (auto page = first; page <= last; ++page)
+     if (pages_.find(page) != pages_.end()) pageNumbers.push_back(page);
+   }
+   std::sort(pageNumbers.begin(), pageNumbers.end());
+   pageNumbers.erase(std::unique(pageNumbers.begin(), pageNumbers.end()), pageNumbers.end());
+   if (pageNumbers.size() > snapshots.max_size() - snapshots.size()) return false;
+   snapshots.reserve(snapshots.size() + pageNumbers.size());
+   for (const auto page : pageNumbers) {
+    const auto found = pages_.find(page);
+    if (found == pages_.end()) continue;
+    PageSnapshot snapshot;
+    snapshot.pageNumber = page;
+    snapshot.bytes = found->second;
+    snapshots.push_back(std::move(snapshot));
+   }
+  } catch (...) { return false; }
+  return true;
+ }
+ void RestorePageSnapshots(const std::vector<PageSnapshot>& snapshots) noexcept {
+  for (const auto& snapshot : snapshots) {
+   const auto found = pages_.find(snapshot.pageNumber);
+   if (found != pages_.end()) found->second = snapshot.bytes;
+  }
+ }
+
  // Atomically commit all pages touched by a collection of guest ranges.
  // Only pages created by this call are reported, so callers can safely roll
  // them back without disturbing memory that existed before the operation.
