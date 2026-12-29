@@ -1638,7 +1638,7 @@ int main() {
         put16be(52U, 64U); put16be(54U, 56U); put16be(56U, 1U);
         put32be(64U, 1U); put32be(68U, 5U);
         put64be(72U, 0x1000U); put64be(80U, 0x1000U);
-        put64be(96U, 12U); put64be(104U, 12U); put64be(112U, 0x1000U);
+        put64be(96U, 12U); put64be(104U, 20U); put64be(112U, 0x1000U);
         // addi r3,r0,0x1234 ; addi r11,r0,41 ; sc
         put32be(0x1000U, (14U << 26U) | (3U << 21U) | 0x1234U);
         put32be(0x1004U, (14U << 26U) | (11U << 21U) | 41U);
@@ -1670,9 +1670,15 @@ int main() {
             loaded.executable != usrdir / "EBOOT.ELF" ||
             loaded.metadata.title != "Sample PS3 Game" ||
             loaded.metadata.title_id != "BLUS12345" ||
-            loaded.entry != 0x1000U || loaded.loadedBytes != 12U ||
+            loaded.entry != 0x1000U || loaded.loadedBytes != 20U ||
             initial.pc != 0x1000U || initial.gpr[1] == 0U ||
-            !guest.IsMapped(0x1000U, 12U, spx3::memory::Access::Read))
+            !guest.IsMapped(0x1000U, 20U, spx3::memory::Access::Read))
+            SPX3_TEST_FAIL();
+        // PT_LOAD p_memsz exceeds p_filesz: the loader must explicitly zero BSS.
+        std::array<std::uint8_t, 8U> bss{};
+        bss.fill(0xFFU);
+        if (!guest.Read(0x100CU, bss.data(), bss.size()) ||
+            !std::all_of(bss.begin(), bss.end(), [](std::uint8_t value) { return value == 0U; }))
             SPX3_TEST_FAIL();
         fs::remove_all(gameRoot, removeError);
 
