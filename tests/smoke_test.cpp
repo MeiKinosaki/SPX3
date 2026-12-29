@@ -507,10 +507,44 @@ int main() {
         put32(validUdf, at + 180, dataBlock);
         finishTag(validUdf, at, 261, udfSector);
     };
+    // A minimal valid PPC64 ELF, stored across five UDF data blocks.
+    std::vector<unsigned char> udfElf(0x2004U, 0U);
+    const auto put16be = [&udfElf](size_t p, uint16_t v) {
+        udfElf[p] = static_cast<unsigned char>(v >> 8U);
+        udfElf[p + 1U] = static_cast<unsigned char>(v);
+    };
+    const auto put32be = [&udfElf](size_t p, uint32_t v) {
+        for (unsigned i = 0; i < 4U; ++i)
+            udfElf[p + i] = static_cast<unsigned char>(v >> ((3U - i) * 8U));
+    };
+    const auto put64be = [&udfElf](size_t p, uint64_t v) {
+        for (unsigned i = 0; i < 8U; ++i)
+            udfElf[p + i] = static_cast<unsigned char>(v >> ((7U - i) * 8U));
+    };
+    udfElf[0] = 0x7f; udfElf[1] = 'E'; udfElf[2] = 'L'; udfElf[3] = 'F';
+    udfElf[4] = 2U; udfElf[5] = 2U; udfElf[6] = 1U;
+    put16be(16U, 2U); put16be(18U, 21U); put32be(20U, 1U);
+    put64be(24U, 0x1000U); put64be(32U, 64U);
+    put16be(52U, 64U); put16be(54U, 56U); put16be(56U, 2U);
+    put32be(64U, 1U); put32be(68U, 5U);
+    put64be(72U, 0x1000U); put64be(80U, 0x1000U);
+    put64be(96U, 12U); put64be(104U, 20U); put64be(112U, 0x1000U);
+    put32be(120U, 1U); put32be(124U, 6U);
+    put64be(128U, 0x2000U); put64be(136U, 0x2000U);
+    put64be(144U, 0x2000U); put64be(152U, 4U);
+    put64be(160U, 8U); put64be(168U, 0x1000U);
+    put32be(0x1000U, (14U << 26U) | (3U << 21U) | 0x1234U);
+    put32be(0x1004U, (14U << 26U) | (11U << 21U) | 41U);
+    put32be(0x1008U, 0x44000002U);
+    udfElf[0x2000U]=0xDEU; udfElf[0x2001U]=0xADU;
+    udfElf[0x2002U]=0xBEU; udfElf[0x2003U]=0xEFU;
+    const auto udfSfo = MakeFixture();
+
     putFileEntry(2, true, udfSector, 3, static_cast<uint32_t>(udfSector));
     putFileEntry(4, true, udfSector, 5, static_cast<uint32_t>(udfSector));
     putFileEntry(6, true, udfSector, 7, static_cast<uint32_t>(udfSector));
-    putFileEntry(8, false, 4, 9, 4);
+    putFileEntry(8, false, udfElf.size(), 9, static_cast<uint32_t>(udfElf.size()));
+    putFileEntry(14, false, udfSfo.size(), 15, static_cast<uint32_t>(udfSfo.size()));
 
     const auto putFid = [&](uint32_t directoryBlock, size_t& cursor,
             const std::string& name, uint32_t targetBlock) {
@@ -530,11 +564,12 @@ int main() {
     size_t rootCursor = 0, gameCursor = 0, usrCursor = 0;
     putFid(3, rootCursor, "PS3_GAME", 4);
     putFid(5, gameCursor, "USRDIR", 6);
+    putFid(5, gameCursor, "PARAM.SFO", 14);
     putFid(7, usrCursor, "EBOOT.ELF", 8);
-    validUdf[partition + 9U * udfSector] = 0x7f;
-    validUdf[partition + 9U * udfSector + 1] = 'E';
-    validUdf[partition + 9U * udfSector + 2] = 'L';
-    validUdf[partition + 9U * udfSector + 3] = 'F';
+    std::copy(udfElf.begin(), udfElf.end(),
+        validUdf.begin() + partition + 9U * udfSector);
+    std::copy(udfSfo.begin(), udfSfo.end(),
+        validUdf.begin() + partition + 15U * udfSector);
 
     const spx3::IsoReadAt validUdfReadAt = [&validUdf](uint64_t offset,
             size_t length, std::vector<unsigned char>& output) {
@@ -545,14 +580,39 @@ int main() {
     };
     spx3::UdfVolume mountedUdf;
     if (!mountedUdf.Open(validUdfReadAt, validUdf.size())) SPX3_TEST_FAIL();
-    spx3::UdfFileEntry udfEboot;
+    spx3::UdfFileEntry udfEboot, udfParam;
     if (!mountedUdf.FindFile("PS3_GAME/USRDIR/EBOOT.ELF", udfEboot) ||
-        udfEboot.directory || udfEboot.informationLength != 4) SPX3_TEST_FAIL();
-    std::vector<unsigned char> extractedUdfEboot;
+        udfEboot.directory || udfEboot.informationLength != udfElf.size() ||
+        !mountedUdf.FindFile("PS3_GAME/PARAM.SFO", udfParam) ||
+        udfParam.directory || udfParam.informationLength != udfSfo.size()) SPX3_TEST_FAIL();
+    std::vector<unsigned char> extractedUdfEboot, extractedUdfSfo;
     if (!mountedUdf.ReadFile(udfEboot, extractedUdfEboot) ||
-        extractedUdfEboot.size() != 4 || extractedUdfEboot[0] != 0x7f ||
-        extractedUdfEboot[1] != 'E' || extractedUdfEboot[2] != 'L' ||
-        extractedUdfEboot[3] != 'F') SPX3_TEST_FAIL();
+        extractedUdfEboot != udfElf ||
+        !mountedUdf.ReadFile(udfParam, extractedUdfSfo) ||
+        extractedUdfSfo != udfSfo) SPX3_TEST_FAIL();
+
+    // Exercise the actual ISO loader against the synthetic UDF volume.
+    const auto udfIsoPath = std::filesystem::temp_directory_path() /
+        "spx3-valid-udf-loader-smoke.iso";
+    {
+        std::ofstream output(udfIsoPath, std::ios::binary | std::ios::trunc);
+        if (!output || !output.write(reinterpret_cast<const char*>(validUdf.data()),
+                static_cast<std::streamsize>(validUdf.size()))) SPX3_TEST_FAIL();
+    }
+    spx3::memory::AddressSpace udfGuest;
+    spx3::ppu::State udfState{};
+    const auto udfLoaded = spx3::loader::LoadPs3GameIso(udfIsoPath, udfGuest, udfState);
+    std::array<std::uint8_t, 8U> udfBss{};
+    if (udfLoaded.status != spx3::loader::GameLoadStatus::ReadyForPpu ||
+        udfLoaded.entry != 0x1000U || udfLoaded.loadedBytes != 28U ||
+        udfLoaded.metadata.title != "Sample PS3 Game" ||
+        udfLoaded.metadata.title_id != "BLUS12345" || udfState.pc != 0x1000U ||
+        udfState.gpr[1] == 0U ||
+        !udfGuest.Read(0x2004U, udfBss.data(), udfBss.size()) ||
+        !std::all_of(udfBss.begin(), udfBss.end(),
+            [](std::uint8_t value) { return value == 0U; })) SPX3_TEST_FAIL();
+    std::error_code udfCleanupError;
+    std::filesystem::remove(udfIsoPath, udfCleanupError);
 
     const auto tooSmall = spx3::InspectPs3Iso(isoProbe, 16 * spx3::kPs3IsoSectorSize);
     if (tooSmall.filesystem != spx3::Ps3IsoFilesystem::Unknown) SPX3_TEST_FAIL();
