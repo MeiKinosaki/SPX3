@@ -1809,6 +1809,10 @@ int main() {
         // and release its segment reservations without touching prior memory.
         {
             spx3::memory::AddressSpace stackFailureGuest;
+            // Pre-existing text-page data must survive a failed load transaction.
+            const std::uint8_t marker = 0x6BU;
+            if (!stackFailureGuest.Write(0x1000U, &marker, 1U))
+                SPX3_TEST_FAIL();
             std::uint32_t arenaBlock = 0;
             if (!stackFailureGuest.Allocate(256ULL * 1024ULL * 1024ULL,
                     0x10000ULL, arenaBlock))
@@ -1816,8 +1820,11 @@ int main() {
             spx3::ppu::State failedState{};
             const auto failed = spx3::loader::LoadPs3GameExecutable(
                 gameRoot, stackFailureGuest, failedState);
+            std::uint8_t restoredMarker = 0U;
             if (failed.status != spx3::loader::GameLoadStatus::MemoryLimit ||
-                stackFailureGuest.CommittedBytes() != 0U ||
+                stackFailureGuest.CommittedBytes() != spx3::memory::AddressSpace::kPageSize ||
+                !stackFailureGuest.Read(0x1000U, &restoredMarker, 1U) ||
+                restoredMarker != marker ||
                 !stackFailureGuest.ReserveRange(0x1000U, 20U) ||
                 !stackFailureGuest.ReserveRange(0x2000U, 8U))
                 SPX3_TEST_FAIL();
