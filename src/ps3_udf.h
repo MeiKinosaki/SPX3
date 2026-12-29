@@ -182,7 +182,9 @@ public:
 
     bool ReadFile(const UdfFileEntry& entry, std::vector<unsigned char>& output,
                   std::size_t maximumBytes = 256U * 1024U * 1024U) const {
-        if (entry.directory || entry.informationLength > maximumBytes) return false;
+        // Directory entries use the same recorded extents as regular files;
+        // FindFile must be able to read their File Identifier Descriptor stream.
+        if (entry.informationLength > maximumBytes) return false;
         output.clear();
         output.reserve(static_cast<std::size_t>(entry.informationLength));
         for (const auto& extent : entry.extents) {
