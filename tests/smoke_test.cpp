@@ -1680,6 +1680,51 @@ int main() {
         if (!guest.Read(0x100CU, bss.data(), bss.size()) ||
             !std::all_of(bss.begin(), bss.end(), [](std::uint8_t value) { return value == 0U; }))
             SPX3_TEST_FAIL();
+        // Reject malformed entry points and PT_LOAD ranges before execution.
+        const auto writeFixture = [&usrdir](const std::vector<std::uint8_t>& fixture) {
+            std::ofstream output(usrdir / "EBOOT.ELF", std::ios::binary | std::ios::trunc);
+            return output && output.write(reinterpret_cast<const char*>(fixture.data()),
+                static_cast<std::streamsize>(fixture.size()));
+        };
+        auto misalignedEntry = elf;
+        put64be(24U, 0x1001U);
+        misalignedEntry = elf;
+        {
+            auto invalid = elf;
+            const auto putInvalidEntry = [&invalid](std::size_t p, std::uint64_t v) {
+                for (unsigned i = 0; i < 8U; ++i)
+                    invalid[p + i] = static_cast<std::uint8_t>(v >> ((7U - i) * 8U));
+            };
+            putInvalidEntry(24U, 0x1001U);
+            if (!writeFixture(invalid)) SPX3_TEST_FAIL();
+            spx3::memory::AddressSpace rejectedGuest;
+            spx3::ppu::State rejectedState{};
+            const auto rejected = spx3::loader::LoadPs3GameExecutable(gameRoot, rejectedGuest, rejectedState);
+            if (rejected.status != spx3::loader::GameLoadStatus::InvalidEntryPoint)
+                SPX3_TEST_FAIL();
+        }
+        {
+            auto nonExecutable = elf;
+            nonExecutable[71U] = 4U; // PT_LOAD: readable, not executable.
+            if (!writeFixture(nonExecutable)) SPX3_TEST_FAIL();
+            spx3::memory::AddressSpace rejectedGuest;
+            spx3::ppu::State rejectedState{};
+            const auto rejected = spx3::loader::LoadPs3GameExecutable(gameRoot, rejectedGuest, rejectedState);
+            if (rejected.status != spx3::loader::GameLoadStatus::InvalidEntryPoint)
+                SPX3_TEST_FAIL();
+        }
+        {
+            auto unmappedSegment = elf;
+            const std::uint64_t unmappedAddress = 0x30000000ULL;
+            for (unsigned i = 0; i < 8U; ++i)
+                unmappedSegment[80U + i] = static_cast<std::uint8_t>(unmappedAddress >> ((7U - i) * 8U));
+            if (!writeFixture(unmappedSegment)) SPX3_TEST_FAIL();
+            spx3::memory::AddressSpace rejectedGuest;
+            spx3::ppu::State rejectedState{};
+            const auto rejected = spx3::loader::LoadPs3GameExecutable(gameRoot, rejectedGuest, rejectedState);
+            if (rejected.status != spx3::loader::GameLoadStatus::AddressNotMapped)
+                SPX3_TEST_FAIL();
+        }
         fs::remove_all(gameRoot, removeError);
 
         spx3::kernel::SyscallDispatcher services;
