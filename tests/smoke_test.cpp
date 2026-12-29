@@ -652,6 +652,25 @@ int main() {
         unsupportedUdf.FindFile("PS3_GAME/USRDIR/EBOOT.ELF", rejectedUdfFile))
         SPX3_TEST_FAIL();
 
+    // Extent type 1 denotes allocated but unrecorded space; it must never
+    // be treated as ordinary bytes at the physical image offset.
+    auto unrecordedUdfExtent = validUdf;
+    put32(unrecordedUdfExtent, ebootEntry + 176U, 0x40000000U |
+        static_cast<std::uint32_t>(udfElf.size()));
+    finishTag(unrecordedUdfExtent, ebootEntry, 261U, udfSector);
+    const spx3::IsoReadAt unrecordedUdfReadAt = [&unrecordedUdfExtent](
+            uint64_t offset, size_t length, std::vector<unsigned char>& output) {
+        if (offset > unrecordedUdfExtent.size() ||
+            length > unrecordedUdfExtent.size() - offset) return false;
+        output.assign(unrecordedUdfExtent.begin() + static_cast<size_t>(offset),
+            unrecordedUdfExtent.begin() + static_cast<size_t>(offset) + length);
+        return true;
+    };
+    spx3::UdfVolume unrecordedUdf;
+    if (!unrecordedUdf.Open(unrecordedUdfReadAt, unrecordedUdfExtent.size()) ||
+        unrecordedUdf.FindFile("PS3_GAME/USRDIR/EBOOT.ELF", rejectedUdfFile))
+        SPX3_TEST_FAIL();
+
     const auto tooSmall = spx3::InspectPs3Iso(isoProbe, 16 * spx3::kPs3IsoSectorSize);
     if (tooSmall.filesystem != spx3::Ps3IsoFilesystem::Unknown) SPX3_TEST_FAIL();
     udfProbe[anchor + 4] ^= 0xFF;
