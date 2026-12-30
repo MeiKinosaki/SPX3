@@ -146,6 +146,53 @@ int main() {
             SPX3_TEST_FAIL();
     }
 
+    // PPU data-storage faults: load/store syndrome, DAR, saved PC/MSR,
+    // and update-form base registers must be precise on a failed access.
+    {
+        constexpr std::uint64_t initialMsr = 0x12345678U;
+        spx3::ppu::Interpreter cpu(128);
+        auto& state = cpu.state();
+        state.pc = 0U;
+        state.msr = initialMsr;
+        state.dar = 0x11111111U;
+        state.dsisr = 0x22222222U;
+        state.gpr[4] = 0x1000U; // outside standalone memory
+        state.gpr[3] = 0xAABBCCDDU;
+        const std::uint32_t lwz = (32U << 26U) | (3U << 21U) | (4U << 16U);
+        if (!cpu.Write32(0U, lwz) ||
+            cpu.Step() != spx3::ppu::StepResult::Exception ||
+            state.exception_vector != 0x300U || state.pc != 0x300U ||
+            state.srr0 != 0U || state.srr1 != initialMsr ||
+            state.dar != 0x1000U || state.dsisr != 0x40000000U ||
+            state.gpr[3] != 0xAABBCCDDU || state.msr != 0U)
+            SPX3_TEST_FAIL();
+
+        state.pc = 4U;
+        state.msr = initialMsr;
+        state.dar = 0x33333333U;
+        state.dsisr = 0x44444444U;
+        state.gpr[4] = 0x1000U;
+        const std::uint32_t stw = (36U << 26U) | (3U << 21U) | (4U << 16U);
+        if (!cpu.Write32(4U, stw) ||
+            cpu.Step() != spx3::ppu::StepResult::Exception ||
+            state.exception_vector != 0x300U || state.pc != 0x300U ||
+            state.srr0 != 4U || state.srr1 != initialMsr ||
+            state.dar != 0x1000U || state.dsisr != 0x42000000U ||
+            state.msr != 0U)
+            SPX3_TEST_FAIL();
+
+        // lwzu must not update RA when its memory read faults.
+        state.pc = 8U;
+        state.msr = initialMsr;
+        state.gpr[4] = 0x1000U;
+        const std::uint32_t lwzu = (33U << 26U) | (3U << 21U) | (4U << 16U) | 4U;
+        if (!cpu.Write32(8U, lwzu) ||
+            cpu.Step() != spx3::ppu::StepResult::Exception ||
+            state.dar != 0x1004U || state.dsisr != 0x40000000U ||
+            state.srr0 != 8U || state.gpr[4] != 0x1000U)
+            SPX3_TEST_FAIL();
+    }
+
     // Plaintext debug SELF reconstruction fixture (not a retail/decryption test).
     {
         std::vector<std::uint8_t> self(268U, 0);
