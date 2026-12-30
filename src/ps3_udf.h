@@ -162,7 +162,9 @@ public:
                 const std::size_t recordLength = (rawLength + 3U) & ~std::size_t(3U);
                 if (recordLength > directory.size() - p) return false;
                 if (!(characteristics & 0x0C) && nameLength) {
-                    const auto name = DecodeName(directory.data() + namePos, nameLength);
+                    std::string name;
+                    if (!DecodeName(directory.data() + namePos, nameLength, name))
+                        return false;
                     if (EqualName(name, wanted)) {
                         current.logicalBlock = Le32(directory, p + 24);
                         current.partition = Le16(directory, p + 28);
@@ -318,27 +320,59 @@ private:
         out = std::move(entry);
         return true;
     }
-    static std::string DecodeName(const unsigned char* data, std::size_t length) {
-        if (!length) return {};
-        const unsigned compression = data[0];
-        std::string result;
-        if (compression == 8) {
-            for (std::size_t i = 1; i < length; ++i) result.push_back(static_cast<char>(data[i]));
-        } else if (compression == 16) {
-            for (std::size_t i = 1; i + 1 < length; i += 2) {
-                const unsigned cp = (unsigned(data[i]) << 8) | data[i + 1];
-                if (cp < 0x80) result.push_back(static_cast<char>(cp));
-                else if (cp < 0x800) {
-                    result.push_back(static_cast<char>(0xC0 | (cp >> 6)));
-                    result.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
-                } else {
-                    result.push_back(static_cast<char>(0xE0 | (cp >> 12)));
-                    result.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
-                    result.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
-                }
-            }
+    static void AppendUtf8(std::uint32_t codepoint, std::string& output) {
+        if (codepoint <= 0x7FU) {
+            output.push_back(static_cast<char>(codepoint));
+        } else if (codepoint <= 0x7FFU) {
+            output.push_back(static_cast<char>(0xC0U | (codepoint >> 6U)));
+            output.push_back(static_cast<char>(0x80U | (codepoint & 0x3FU)));
+        } else if (codepoint <= 0xFFFFU) {
+            output.push_back(static_cast<char>(0xE0U | (codepoint >> 12U)));
+            output.push_back(static_cast<char>(0x80U | ((codepoint >> 6U) & 0x3FU)));
+            output.push_back(static_cast<char>(0x80U | (codepoint & 0x3FU)));
+        } else {
+            output.push_back(static_cast<char>(0xF0U | (codepoint >> 18U)));
+            output.push_back(static_cast<char>(0x80U | ((codepoint >> 12U) & 0x3FU)));
+            output.push_back(static_cast<char>(0x80U | ((codepoint >> 6U) & 0x3FU)));
+            output.push_back(static_cast<char>(0x80U | (codepoint & 0x3FU)));
         }
-        return result;
+    }
+    static bool DecodeName(const unsigned char* data, std::size_t length,
+                           std::string& output) {
+        output.clear();
+        if (!data || length < 2U) return false;
+        const unsigned compression = data[0];
+        if (compression == 8U) {
+            output.reserve((length - 1U) * 2U);
+            for (std::size_t i = 1U; i < length; ++i) {
+                if (data[i] == 0U) return false;
+                AppendUtf8(data[i], output);
+            }
+        } else if (compression == 16U) {
+            const std::size_t payloadLength = length - 1U;
+            if ((payloadLength & 1U) != 0U) return false;
+            output.reserve(payloadLength * 2U);
+            for (std::size_t i = 1U; i < length; i += 2U) {
+                std::uint32_t codepoint =
+                    (static_cast<std::uint32_t>(data[i]) << 8U) | data[i + 1U];
+                if (codepoint == 0U) return false;
+                if (codepoint >= 0xD800U && codepoint <= 0xDBFFU) {
+                    if (i + 3U >= length) return false;
+                    const std::uint32_t low =
+                        (static_cast<std::uint32_t>(data[i + 2U]) << 8U) | data[i + 3U];
+                    if (low < 0xDC00U || low > 0xDFFFU) return false;
+                    codepoint = 0x10000U + ((codepoint - 0xD800U) << 10U) +
+                                (low - 0xDC00U);
+                    i += 2U;
+                } else if (codepoint >= 0xDC00U && codepoint <= 0xDFFFU) {
+                    return false;
+                }
+                AppendUtf8(codepoint, output);
+            }
+        } else {
+            return false;
+        }
+        return !output.empty();
     }
     static bool EqualName(const std::string& a, const std::string& b) {
         if (a.size() != b.size()) return false;
