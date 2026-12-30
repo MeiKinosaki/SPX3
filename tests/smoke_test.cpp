@@ -1504,7 +1504,33 @@ int main() {
         if (!guest.Write32(0x1008, badLha)) SPX3_TEST_FAIL();
         cpu.state().pc = 0x1008;
         if (cpu.Step() != spx3::ppu::StepResult::Exception ||
+            cpu.state().exception_vector != 0x600U ||
+            cpu.state().pc != 0x600U || cpu.state().srr0 != 0x1008U ||
             cpu.state().dar != 0x3001ULL) SPX3_TEST_FAIL();
+    }
+
+
+    // Misaligned halfword/word operations must take the alignment vector (0x600),
+    // save the faulting PC in SRR0 and leave the target GPR or memory untouched.
+    {
+        spx3::ppu::Interpreter cpu(128);
+        const std::uint32_t lhzMisaligned = (40U << 26U) | (6U << 21U) | 0x21U;
+        const std::uint32_t stwMisaligned = (36U << 26U) | (7U << 21U) | 0x32U;
+        cpu.state().gpr[6] = 0xAAAAAAAAAAAAAAAAULL;
+        cpu.state().gpr[7] = 0x12345678U;
+        if (!cpu.Write32(0U, lhzMisaligned) || !cpu.Write32(4U, stwMisaligned))
+            SPX3_TEST_FAIL();
+        if (cpu.Step() != spx3::ppu::StepResult::Exception ||
+            cpu.state().exception_vector != 0x600U || cpu.state().pc != 0x600U ||
+            cpu.state().srr0 != 0U || cpu.state().dar != 0x21U ||
+            cpu.state().gpr[6] != 0xAAAAAAAAAAAAAAAAULL)
+            SPX3_TEST_FAIL();
+        cpu.state().pc = 4U;
+        cpu.state().msr = 0U;
+        if (cpu.Step() != spx3::ppu::StepResult::Exception ||
+            cpu.state().exception_vector != 0x600U || cpu.state().pc != 0x600U ||
+            cpu.state().srr0 != 4U || cpu.state().dar != 0x32U)
+            SPX3_TEST_FAIL();
     }
 
     // LMW/STMW use the same sparse guest address space as scalar accesses.
