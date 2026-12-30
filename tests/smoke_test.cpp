@@ -994,6 +994,19 @@ int main() {
         if (cpu.Step() != spx3::ppu::StepResult::Executed ||
             cpu.state().gpr[6] != 0xABCDEF03U)
             SPX3_TEST_FAIL();
+
+        cpu.state().timeBase = 0x55U;
+        cpu.state().pc = 8;
+        const std::uint32_t addi = (14U << 26) | (4U << 21) | 0x1234U;
+        const std::uint32_t runMftbl = (31U << 26) | (8U << 21) |
+            (12U << 16) | (8U << 11) | (371U << 1);
+        if (!cpu.Write32(8, addi) || !cpu.Write32(12, runMftbl))
+            SPX3_TEST_FAIL();
+        const auto run = cpu.Run(2);
+        if (run.instructions != 2U || !run.budgetExhausted ||
+            cpu.state().gpr[4] != 0x1234U || cpu.state().gpr[8] != 0x56U ||
+            cpu.state().timeBase != 0x57U)
+            SPX3_TEST_FAIL();
     }
 
     // PPU ADDIC / ADDIC. update XER carry and CR0.
