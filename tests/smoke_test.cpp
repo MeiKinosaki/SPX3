@@ -211,6 +211,42 @@ int main() {
             SPX3_TEST_FAIL();
     }
 
+    // RSX software rasterizer writes interpolated pixels and honors depth testing.
+    {
+        spx3::rsx::SoftwareRenderer renderer;
+        if (!renderer.Resize(4U, 4U)) SPX3_TEST_FAIL();
+        renderer.Clear(0.0f, 0.0f, 0.0f, 1.0f, 1.0f);
+        const spx3::rsx::SoftwareRenderer::Vertex redA{0.0f, 0.0f, 0.5f, 1.0f, 0.0f, 0.0f, 1.0f};
+        const spx3::rsx::SoftwareRenderer::Vertex redB{4.0f, 0.0f, 0.5f, 1.0f, 0.0f, 0.0f, 1.0f};
+        const spx3::rsx::SoftwareRenderer::Vertex redC{0.0f, 4.0f, 0.5f, 1.0f, 0.0f, 0.0f, 1.0f};
+        if (!renderer.DrawTriangle(redA, redB, redC) ||
+            renderer.ColorData()[0] != 0xFFFF0000U ||
+            renderer.DepthData()[0] != 0.5f || renderer.DrawCalls() != 1U)
+            SPX3_TEST_FAIL();
+
+        const spx3::rsx::SoftwareRenderer::Vertex farBlueA{0.0f, 0.0f, 0.75f, 0.0f, 0.0f, 1.0f, 1.0f};
+        const spx3::rsx::SoftwareRenderer::Vertex farBlueB{4.0f, 0.0f, 0.75f, 0.0f, 0.0f, 1.0f, 1.0f};
+        const spx3::rsx::SoftwareRenderer::Vertex farBlueC{0.0f, 4.0f, 0.75f, 0.0f, 0.0f, 1.0f, 1.0f};
+        if (!renderer.DrawTriangle(farBlueA, farBlueB, farBlueC) ||
+            renderer.ColorData()[0] != 0xFFFF0000U || renderer.DepthData()[0] != 0.5f)
+            SPX3_TEST_FAIL();
+
+        const spx3::rsx::SoftwareRenderer::Vertex nearBlueA{0.0f, 0.0f, 0.25f, 0.0f, 0.0f, 1.0f, 1.0f};
+        const spx3::rsx::SoftwareRenderer::Vertex nearBlueB{4.0f, 0.0f, 0.25f, 0.0f, 0.0f, 1.0f, 1.0f};
+        const spx3::rsx::SoftwareRenderer::Vertex nearBlueC{0.0f, 4.0f, 0.25f, 0.0f, 0.0f, 1.0f, 1.0f};
+        if (!renderer.DrawTriangle(nearBlueA, nearBlueB, nearBlueC) ||
+            renderer.ColorData()[0] != 0xFF0000FFU || renderer.DepthData()[0] != 0.25f ||
+            renderer.DrawCalls() != 3U)
+            SPX3_TEST_FAIL();
+
+        // Reversed winding must rasterize the same covered pixel.
+        spx3::rsx::SoftwareRenderer reversed;
+        if (!reversed.Resize(4U, 4U) ||
+            !reversed.DrawTriangle(redA, redC, redB) ||
+            reversed.ColorData()[0] != 0xFFFF0000U)
+            SPX3_TEST_FAIL();
+    }
+
     // PPU standalone memory growth is bounded and failed growth is non-destructive.
     {
         spx3::ppu::Interpreter cpu(16U, 32U);
