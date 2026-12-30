@@ -270,9 +270,13 @@ public:
         state_.fpscr = (state_.fpscr & ~(0xFU << 12U)) | (condition << 12U);
     }
     StepResult FloatingMemory(unsigned primary, unsigned frt, unsigned ra,
-                              std::int64_t displacement) noexcept {
+                              std::int64_t displacement, std::uint64_t current) noexcept {
         const std::uint64_t address = (ra ? state_.gpr[ra] : 0) +
                                       static_cast<std::uint64_t>(displacement);
+        const unsigned alignment = (primary == 48U || primary == 49U ||
+                                     primary == 52U || primary == 53U) ? 4U : 8U;
+        if ((address & (alignment - 1U)) != 0U)
+            return RaiseAlignmentException(address, current);
         if (primary == 48U || primary == 49U) {
             std::uint32_t bits = 0;
             if (!Read32(address, bits)) { state_.dar = address; return RaiseException(0x300, 0x40000000U); }
@@ -384,7 +388,7 @@ public:
         const std::int64_t simm = static_cast<std::int16_t>(uimm);
         switch (primary) {
         case 48: case 49: case 50: case 51: case 52: case 53: case 54: case 55:
-            return FloatingMemory(primary, rt, ra, simm);
+            return FloatingMemory(primary, rt, ra, simm, current);
         case 59: case 63:
             return ExecuteFloating(op, primary);
         case 17: { // sc: enter the PS3 system-call boundary
@@ -532,7 +536,8 @@ public:
         case 46: { // lmw: load multiple words, big-endian
             const std::uint64_t base = (ra ? state_.gpr[ra] : 0) + static_cast<std::uint64_t>(simm);
             const std::uint64_t count = 32U - rt;
-            if ((base & 3U) || !CanReadRange(base, static_cast<std::size_t>(count * 4U))) {
+            if ((base & 3U) != 0U) return RaiseAlignmentException(base, current);
+            if (!CanReadRange(base, static_cast<std::size_t>(count * 4U))) {
                 state_.dar = base;
                 return RaiseException(0x300, 0x40000000U);
             }
@@ -549,7 +554,8 @@ public:
         case 47: { // stmw: store multiple words, big-endian
             const std::uint64_t base = (ra ? state_.gpr[ra] : 0) + static_cast<std::uint64_t>(simm);
             const std::uint64_t count = 32U - rt;
-            if ((base & 3U) || !CanWriteRange(base, static_cast<std::size_t>(count * 4U))) {
+            if ((base & 3U) != 0U) return RaiseAlignmentException(base, current);
+            if (!CanWriteRange(base, static_cast<std::size_t>(count * 4U))) {
                 state_.dar = base;
                 return RaiseException(0x300, 0x42000000U);
             }
@@ -897,8 +903,7 @@ public:
                 if (update && (ra == 0U || ra == rt)) return StepResult::InvalidInstruction;
                 const std::uint64_t address = (ra ? state_.gpr[ra] : 0U) + state_.gpr[rb];
                 if ((address & (width - 1U)) != 0U) {
-                    state_.dar = address;
-                    return RaiseException(0x600U, load ? 0x40000000U : 0x42000000U);
+                    return RaiseAlignmentException(address, current);
                 }
                 if (load) {
                     if (single) {
@@ -942,8 +947,7 @@ public:
                 const std::uint64_t address = (ra ? state_.gpr[ra] : 0U) + state_.gpr[rb];
                 if ((xo == 534U && (address & 3U) != 0U) ||
                     (xo == 790U && (address & 1U) != 0U)) {
-                    state_.dar = address;
-                    return RaiseException(0x600U, 0x40000000U);
+                    return RaiseAlignmentException(address, current);
                 }
                 if (xo == 534U) {
                     std::uint32_t value = 0;
@@ -969,8 +973,7 @@ public:
                 const std::uint64_t address = (ra ? state_.gpr[ra] : 0U) + state_.gpr[rb];
                 if ((xo == 662U && (address & 3U) != 0U) ||
                     (xo == 918U && (address & 1U) != 0U)) {
-                    state_.dar = address;
-                    return RaiseException(0x600U, 0x42000000U);
+                    return RaiseAlignmentException(address, current);
                 }
                 bool ok = false;
                 if (xo == 662U) {
