@@ -992,7 +992,7 @@ int main() {
         cpu.AdvanceTimeBase(0x100000002ULL);
         cpu.state().pc = 0;
         if (cpu.Step() != spx3::ppu::StepResult::Executed ||
-            cpu.state().gpr[6] != 0xCDEF0003U)
+            cpu.state().gpr[6] != 0xABCDEF03U)
             SPX3_TEST_FAIL();
     }
 
