@@ -1190,6 +1190,40 @@ int main() {
         if (cpu.Step()!=spx3::ppu::StepResult::Executed || cpu.state().gpr[4]!=0xFF00U) SPX3_TEST_FAIL();
     }
 
+    // PPU machine-state register access and problem-state privilege checks.
+    {
+        spx3::ppu::Interpreter cpu(128);
+        constexpr std::uint64_t problemState = 1ULL << (63U - 14U);
+        cpu.state().msr = 0x0000000000001234ULL;
+        // mfmsr r5
+        const std::uint32_t mfmsr = (31U << 26U) | (5U << 21U) | (83U << 1U);
+        // mtmsr r6
+        const std::uint32_t mtmsr = (31U << 26U) | (6U << 21U) | (146U << 1U);
+        cpu.state().gpr[6] = 0x0000000000005678ULL;
+        if (!cpu.Write32(0U, mfmsr) || !cpu.Write32(4U, mtmsr)) SPX3_TEST_FAIL();
+        if (cpu.Step() != spx3::ppu::StepResult::Executed ||
+            cpu.state().gpr[5] != 0x1234ULL) SPX3_TEST_FAIL();
+        if (cpu.Step() != spx3::ppu::StepResult::Executed ||
+            cpu.state().msr != 0x5678ULL) SPX3_TEST_FAIL();
+
+        // Problem state must trap before either reading or changing MSR.
+        cpu.state().pc = 0U;
+        cpu.state().msr = problemState | 0x1234ULL;
+        cpu.state().gpr[5] = 0xDEADBEEFULL;
+        if (cpu.Step() != spx3::ppu::StepResult::Exception ||
+            cpu.state().exception_vector != 0x700U ||
+            cpu.state().srr0 != 0U ||
+            cpu.state().msr != 0U) SPX3_TEST_FAIL();
+
+        cpu.state().pc = 4U;
+        cpu.state().msr = problemState | 0x1234ULL;
+        cpu.state().gpr[6] = 0x9999ULL;
+        if (cpu.Step() != spx3::ppu::StepResult::Exception ||
+            cpu.state().exception_vector != 0x700U ||
+            cpu.state().srr0 != 4U ||
+            cpu.state().msr != 0U) SPX3_TEST_FAIL();
+    }
+
     // PPU exception entry and data-address fault reporting.
     {
         spx3::ppu::Interpreter cpu(1024);
