@@ -1005,20 +1005,6 @@ public:
                 }
                 return StepResult::Executed;
             }
-            if (xo == 83U) { // mfmsr: read the machine-state register (supervisor only)
-                constexpr std::uint64_t kMsrProblemState = 1ULL << (63U - 14U);
-                if (state_.msr & kMsrProblemState)
-                    return RaiseExceptionAt(0x700U, 0U, current);
-                state_.gpr[rt] = state_.msr;
-                return StepResult::Executed;
-            }
-            if (xo == 146U) { // mtmsr: replace the machine-state register (supervisor only)
-                constexpr std::uint64_t kMsrProblemState = 1ULL << (63U - 14U);
-                if (state_.msr & kMsrProblemState)
-                    return RaiseExceptionAt(0x700U, 0U, current);
-                state_.msr = state_.gpr[rt];
-                return StepResult::Executed;
-            }
             if (xo == 371U) { // mftb: read the upper or lower guest time-base register
                 const unsigned tbr = ((op >> 16) & 31U) | (((op >> 11) & 31U) << 5);
                 if (tbr == 268U) state_.gpr[rt] = static_cast<std::uint32_t>(state_.timeBase);
