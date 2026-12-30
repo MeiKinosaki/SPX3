@@ -1256,6 +1256,28 @@ int main() {
         if (!cpu.Write32(0x40, mtmsr)) SPX3_TEST_FAIL();
         if (cpu.Step() != spx3::ppu::StepResult::Executed ||
             cpu.state().msr != 0xABCDEF01ULL || cpu.state().pc != 0x44) SPX3_TEST_FAIL();
+
+        // RFI is privileged: problem state must trap without restoring SRR0/SRR1.
+        constexpr std::uint64_t problemState = 1ULL << (63U - 14U);
+        cpu.state().pc = 0x80;
+        cpu.state().msr = problemState | 0x55AAULL;
+        cpu.state().srr0 = 0x120;
+        cpu.state().srr1 = 0xCAFEBABEULL;
+        if (!cpu.Write32(0x80, 0x4C000064U) ||
+            cpu.Step() != spx3::ppu::StepResult::Exception ||
+            cpu.state().exception_vector != 0x700U ||
+            cpu.state().srr0 != 0x80U ||
+            cpu.state().srr1 != (problemState | 0x55AAULL) ||
+            cpu.state().msr != 0U || cpu.state().pc != 0x700U)
+            SPX3_TEST_FAIL();
+
+        // Nonzero reserved operand fields do not encode a valid RFI.
+        cpu.state().pc = 0x84;
+        cpu.state().msr = 0x1234U;
+        if (!cpu.Write32(0x84, 0x4C200064U) ||
+            cpu.Step() != spx3::ppu::StepResult::InvalidInstruction ||
+            cpu.state().msr != 0x1234U || cpu.state().pc != 0x88U)
+            SPX3_TEST_FAIL();
     }
 
     // Performance configuration ranges and rejection of unsupported values.
