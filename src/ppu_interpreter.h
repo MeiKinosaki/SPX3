@@ -413,8 +413,9 @@ public:
         if (state_.halted) return StepResult::Halted;
         std::uint32_t op = 0;
         if (!Read32(state_.pc, op)) {
-            state_.dar = state_.pc;
-            return RaiseExceptionAt(0x300, 0x40000000U, state_.pc);
+            // Instruction-storage faults use vector 0x400. DAR/DSISR describe
+            // data-storage accesses and must remain untouched by instruction fetch.
+            return RaiseExceptionAt(0x400U, 0U, state_.pc);
         }
         const std::uint64_t current = state_.pc;
         state_.pc += 4;
