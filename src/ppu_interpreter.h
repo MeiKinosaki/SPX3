@@ -357,6 +357,10 @@ public:
         state_.pc = vector;
         return StepResult::Exception;
     }
+    StepResult RaiseAlignmentException(std::uint64_t address, std::uint64_t savedPc) noexcept {
+        state_.dar = address;
+        return RaiseExceptionAt(0x600U, 0U, savedPc);
+    }
     StepResult RaiseException(std::uint64_t vector, std::uint32_t syndrome = 0) noexcept {
         // Data-storage exceptions are raised after the current instruction has
         // advanced PC; save the instruction address. Other exceptions preserve
@@ -438,12 +442,14 @@ public:
         case 29: state_.gpr[ra] = state_.gpr[rt] & (std::uint64_t(uimm) << 16); state_.cr = (state_.cr & 0x0fffffffU) | ((state_.gpr[ra] == 0 ? 2U : (state_.gpr[ra] >> 63 ? 8U : 4U)) << 28); return StepResult::Executed; // andis.
         case 32: { // lwz
             const std::uint64_t address = (ra ? state_.gpr[ra] : 0) + static_cast<std::uint64_t>(simm);
+            if ((address & 3U) != 0U) return RaiseAlignmentException(address, current);
             std::uint32_t value = 0; if (!Read32(address, value)) { state_.dar = address; return RaiseException(0x300, 0x40000000U); }
             state_.gpr[rt] = value; return StepResult::Executed;
         }
         case 33: { // lwzu (update form; RA must not be zero or equal RT)
             if (ra == 0 || ra == rt) return StepResult::InvalidInstruction;
             const std::uint64_t address = state_.gpr[ra] + static_cast<std::uint64_t>(simm);
+            if ((address & 3U) != 0U) return RaiseAlignmentException(address, current);
             std::uint32_t value = 0;
             if (!Read32(address, value)) { state_.dar = address; return RaiseException(0x300, 0x40000000U); }
             state_.gpr[rt] = value;
@@ -467,6 +473,7 @@ public:
         }
         case 40: { // lhz
             const std::uint64_t address = (ra ? state_.gpr[ra] : 0) + static_cast<std::uint64_t>(simm);
+            if ((address & 1U) != 0U) return RaiseAlignmentException(address, current);
             std::uint16_t value = 0;
             if (!Read16(address, value)) { state_.dar = address; return RaiseException(0x300, 0x40000000U); }
             state_.gpr[rt] = value; return StepResult::Executed;
@@ -474,6 +481,7 @@ public:
         case 41: { // lhzu
             if (ra == 0 || ra == rt) return StepResult::InvalidInstruction;
             const std::uint64_t address = state_.gpr[ra] + static_cast<std::uint64_t>(simm);
+            if ((address & 1U) != 0U) return RaiseAlignmentException(address, current);
             std::uint16_t value = 0;
             if (!Read16(address, value)) { state_.dar = address; return RaiseException(0x300, 0x40000000U); }
             state_.gpr[rt] = value;
@@ -482,6 +490,7 @@ public:
         }
         case 42: { // lha: load halfword algebraic (sign-extended)
             const std::uint64_t address = (ra ? state_.gpr[ra] : 0) + static_cast<std::uint64_t>(simm);
+            if ((address & 1U) != 0U) return RaiseAlignmentException(address, current);
             std::uint16_t raw = 0;
             if (!Read16(address, raw)) {
                 state_.dar = address;
@@ -493,6 +502,7 @@ public:
         case 43: { // lhau: load halfword algebraic with update
             if (ra == 0 || ra == rt) return StepResult::InvalidInstruction;
             const std::uint64_t address = state_.gpr[ra] + static_cast<std::uint64_t>(simm);
+            if ((address & 1U) != 0U) return RaiseAlignmentException(address, current);
             std::uint16_t raw = 0;
             if (!Read16(address, raw)) {
                 state_.dar = address;
@@ -504,12 +514,14 @@ public:
         }
         case 36: { // stw
             const std::uint64_t address = (ra ? state_.gpr[ra] : 0) + static_cast<std::uint64_t>(simm);
+            if ((address & 3U) != 0U) return RaiseAlignmentException(address, current);
             if (!Write32(address, static_cast<std::uint32_t>(state_.gpr[rt]))) { state_.dar = address; return RaiseException(0x300, 0x42000000U); }
             return StepResult::Executed;
         }
         case 37: { // stwu (update form; RA must not be zero or equal RT)
             if (ra == 0 || ra == rt) return StepResult::InvalidInstruction;
             const std::uint64_t address = state_.gpr[ra] + static_cast<std::uint64_t>(simm);
+            if ((address & 3U) != 0U) return RaiseAlignmentException(address, current);
             if (!Write32(address, static_cast<std::uint32_t>(state_.gpr[rt]))) {
                 state_.dar = address;
                 return RaiseException(0x300, 0x42000000U);
@@ -572,12 +584,14 @@ public:
         }
         case 44: { // sth
             const std::uint64_t address = (ra ? state_.gpr[ra] : 0) + static_cast<std::uint64_t>(simm);
+            if ((address & 1U) != 0U) return RaiseAlignmentException(address, current);
             if (!Write16(address, static_cast<std::uint16_t>(state_.gpr[rt]))) { state_.dar = address; return RaiseException(0x300, 0x42000000U); }
             return StepResult::Executed;
         }
         case 45: { // sthu
             if (ra == 0 || ra == rt) return StepResult::InvalidInstruction;
             const std::uint64_t address = state_.gpr[ra] + static_cast<std::uint64_t>(simm);
+            if ((address & 1U) != 0U) return RaiseAlignmentException(address, current);
             if (!Write16(address, static_cast<std::uint16_t>(state_.gpr[rt]))) { state_.dar = address; return RaiseException(0x300, 0x42000000U); }
             state_.gpr[ra] = address;
             return StepResult::Executed;
@@ -763,7 +777,11 @@ public:
             if (xo == 20U) { // lwarx: reserve one aligned 32-bit guest word
                 const std::uint64_t address = (ra ? state_.gpr[ra] : 0U) + state_.gpr[rb];
                 std::uint32_t value = 0;
-                if ((address & 3U) != 0U || !Read32(address, value)) {
+                if ((address & 3U) != 0U) {
+                    state_.reservationValid = false;
+                    return RaiseAlignmentException(address, current);
+                }
+                if (!Read32(address, value)) {
                     state_.dar = address;
                     state_.reservationValid = false;
                     return RaiseException(0x300U, 0x40000000U);
@@ -777,7 +795,12 @@ public:
             if (xo == 84U) { // ldarx: reserve one aligned 64-bit guest doubleword
                 const std::uint64_t address = (ra ? state_.gpr[ra] : 0U) + state_.gpr[rb];
                 std::uint64_t value = 0;
-                if ((address & 7U) != 0U || !Read64(address, value)) {
+                if ((address & 7U) != 0U) {
+                    state_.reservationValid = false;
+                    state_.reservationSize = 0U;
+                    return RaiseAlignmentException(address, current);
+                }
+                if (!Read64(address, value)) {
                     state_.dar = address;
                     state_.reservationValid = false;
                     state_.reservationSize = 0U;
@@ -832,6 +855,11 @@ public:
                 const std::uint64_t address = (ra ? state_.gpr[ra] : 0) + state_.gpr[rb];
                 std::uint64_t value = 0;
                 bool ok = false;
+                const unsigned accessAlignment = (xo == 87U || xo == 119U) ? 1U :
+                    ((xo == 343U || xo == 375U) ? 2U :
+                    ((xo == 21U || xo == 53U) ? 4U : 4U));
+                if ((address & (accessAlignment - 1U)) != 0U)
+                    return RaiseAlignmentException(address, current);
                 if (xo == 21U || xo == 53U) ok = Read64(address, value);
                 else if (xo == 23U || xo == 55U) { std::uint32_t v=0; ok=Read32(address,v); value=v; }
                 else if (xo == 87U || xo == 119U) { std::uint8_t v=0; ok=Read8(address,v); value=v; }
@@ -847,6 +875,10 @@ public:
                 if (update && (ra == 0U || ra == rt)) return StepResult::InvalidInstruction;
                 const std::uint64_t address = (ra ? state_.gpr[ra] : 0) + state_.gpr[rb];
                 bool ok = false;
+                const unsigned accessAlignment = (xo == 215U || xo == 247U) ? 1U :
+                    ((xo == 407U || xo == 439U) ? 2U : 4U);
+                if ((address & (accessAlignment - 1U)) != 0U)
+                    return RaiseAlignmentException(address, current);
                 if (xo == 149U || xo == 181U) ok=Write64(address,state_.gpr[rt]);
                 else if (xo == 151U || xo == 183U) ok=Write32(address,static_cast<std::uint32_t>(state_.gpr[rt]));
                 else if (xo == 215U || xo == 247U) ok=Write8(address,static_cast<std::uint8_t>(state_.gpr[rt]));
