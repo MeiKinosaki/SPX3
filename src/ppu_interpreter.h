@@ -19,6 +19,8 @@ struct State {
     std::uint64_t pc = 0;
     std::uint64_t lr = 0;
     std::uint64_t ctr = 0;
+    // Deterministic guest time-base counter; advanced by the emulated scheduler.
+    std::uint64_t timeBase = 0;
     std::uint32_t cr = 0;
     std::uint32_t xer = 0;
     bool halted = false;
@@ -74,6 +76,7 @@ public:
     explicit Interpreter(memory::AddressSpace& addressSpace) noexcept : addressSpace_(&addressSpace) {}
     State& state() noexcept { return state_; }
     const State& state() const noexcept { return state_; }
+    void AdvanceTimeBase(std::uint64_t ticks) noexcept { state_.timeBase += ticks; }
     std::vector<std::uint8_t>& memory() noexcept { return memory_; }
     const std::vector<std::uint8_t>& memory() const noexcept { return memory_; }
     using SyscallHandler = bool (*)(State&, void*) noexcept;
@@ -1000,6 +1003,13 @@ public:
                         state_.cr = (state_.cr & ~(0xFU << shift)) | (source & (0xFU << shift));
                     }
                 }
+                return StepResult::Executed;
+            }
+            if (xo == 371U) { // mftb: read the upper or lower guest time-base register
+                const unsigned tbr = ((op >> 16) & 31U) | (((op >> 11) & 31U) << 5);
+                if (tbr == 268U) state_.gpr[rt] = static_cast<std::uint32_t>(state_.timeBase);
+                else if (tbr == 269U) state_.gpr[rt] = static_cast<std::uint32_t>(state_.timeBase >> 32U);
+                else return StepResult::InvalidInstruction;
                 return StepResult::Executed;
             }
             if (xo == 339U) { // mfspr
