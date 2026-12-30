@@ -607,6 +607,7 @@ public:
             if (dsXo == 3U || (dsXo == 1U && (ra == 0U || ra == rt))) return StepResult::InvalidInstruction;
             const std::int64_t displacement = static_cast<std::int16_t>(op & 0xFFFCU);
             const std::uint64_t address = (ra ? state_.gpr[ra] : 0) + static_cast<std::uint64_t>(displacement);
+            if ((address & 3U) != 0U) return RaiseAlignmentException(address, current);
             if (dsXo == 2U) {
                 std::uint32_t value = 0;
                 if (!Read32(address, value)) { state_.dar = address; return RaiseException(0x300, 0x40000000U); }
@@ -624,6 +625,7 @@ public:
             if (dsXo > 1U || (dsXo == 1U && (ra == 0U || ra == rt))) return StepResult::InvalidInstruction;
             const std::int64_t displacement = static_cast<std::int16_t>(op & 0xFFFCU);
             const std::uint64_t address = (ra ? state_.gpr[ra] : 0) + static_cast<std::uint64_t>(displacement);
+            if ((address & 3U) != 0U) return RaiseAlignmentException(address, current);
             if (!Write64(address, state_.gpr[rt])) { state_.dar = address; return RaiseException(0x300, 0x42000000U); }
             if (dsXo == 1U) state_.gpr[ra] = address;
             return StepResult::Executed;
@@ -862,7 +864,7 @@ public:
                 std::uint64_t value = 0;
                 bool ok = false;
                 const unsigned accessAlignment = (xo == 87U || xo == 119U) ? 1U :
-                    ((xo == 343U || xo == 375U) ? 2U :
+                    ((xo == 279U || xo == 311U || xo == 343U || xo == 375U) ? 2U :
                     ((xo == 21U || xo == 53U) ? 4U : 4U));
                 if ((address & (accessAlignment - 1U)) != 0U)
                     return RaiseAlignmentException(address, current);
