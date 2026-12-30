@@ -628,6 +628,9 @@ public:
                 return StepResult::Executed;
             }
             if (xo == 50U) { // rfi: privileged return from interrupt
+                // RFI has no operands: every bit other than the primary opcode
+                // and XO must be zero (canonical encoding 0x4C000064).
+                if (op != 0x4C000064U) return StepResult::InvalidInstruction;
                 // MSR[PR] is bit 14 in architectural MSR numbering.
                 constexpr std::uint64_t kMsrProblemState = 1ULL << (63U - 14U);
                 if (state_.msr & kMsrProblemState)
