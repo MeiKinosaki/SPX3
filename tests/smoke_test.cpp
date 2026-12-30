@@ -129,6 +129,23 @@ int main() {
             SPX3_TEST_FAIL();
     }
 
+    // Instruction-fetch faults are ISI (0x400), not data-storage (0x300).
+    // They must not overwrite DAR/DSISR, which belong to data accesses.
+    {
+        spx3::ppu::Interpreter cpu(16);
+        auto& state = cpu.state();
+        state.pc = 0x1000U;
+        state.dar = 0x1122334455667788ULL;
+        state.dsisr = 0xA5A55A5AU;
+        state.msr = 0x12345678U;
+        if (cpu.Step() != spx3::ppu::StepResult::Exception ||
+            state.exception_vector != 0x400U || state.pc != 0x400U ||
+            state.srr0 != 0x1000U || state.srr1 != 0x12345678U ||
+            state.dar != 0x1122334455667788ULL ||
+            state.dsisr != 0xA5A55A5AU || state.msr != 0U)
+            SPX3_TEST_FAIL();
+    }
+
     // Plaintext debug SELF reconstruction fixture (not a retail/decryption test).
     {
         std::vector<std::uint8_t> self(268U, 0);
