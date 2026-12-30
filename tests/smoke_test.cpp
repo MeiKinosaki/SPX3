@@ -725,6 +725,45 @@ int main() {
         unsupportedNameUdf.FindFile("PS3_GAME/USRDIR/EBOOT.ELF", rejectedUdfFile))
         SPX3_TEST_FAIL();
 
+    // UTF-16 CS0 names with odd payload lengths or unpaired surrogates
+    // are malformed and must not be accepted as directory path components.
+    auto oddUtf16UdfName = validUdf;
+    oddUtf16UdfName[rootFid + 38U] = 16U;
+    oddUtf16UdfName[rootFid + 19U] = 2U; // compression byte + one payload byte
+    finishTag(oddUtf16UdfName, rootFid, 257U, udfSector);
+    const spx3::IsoReadAt oddUtf16UdfNameReadAt = [&oddUtf16UdfName](
+            uint64_t offset, size_t length, std::vector<unsigned char>& output) {
+        if (offset > oddUtf16UdfName.size() ||
+            length > oddUtf16UdfName.size() - offset) return false;
+        output.assign(oddUtf16UdfName.begin() + static_cast<size_t>(offset),
+            oddUtf16UdfName.begin() + static_cast<size_t>(offset) + length);
+        return true;
+    };
+    spx3::UdfVolume oddUtf16NameUdf;
+    if (!oddUtf16NameUdf.Open(oddUtf16UdfNameReadAt, oddUtf16UdfName.size()) ||
+        oddUtf16NameUdf.FindFile("PS3_GAME/USRDIR/EBOOT.ELF", rejectedUdfFile))
+        SPX3_TEST_FAIL();
+
+    auto unpairedSurrogateUdfName = validUdf;
+    unpairedSurrogateUdfName[rootFid + 38U] = 16U;
+    unpairedSurrogateUdfName[rootFid + 19U] = 3U;
+    unpairedSurrogateUdfName[rootFid + 39U] = 0xD8U;
+    unpairedSurrogateUdfName[rootFid + 40U] = 0x00U;
+    finishTag(unpairedSurrogateUdfName, rootFid, 257U, udfSector);
+    const spx3::IsoReadAt unpairedSurrogateReadAt = [&unpairedSurrogateUdfName](
+            uint64_t offset, size_t length, std::vector<unsigned char>& output) {
+        if (offset > unpairedSurrogateUdfName.size() ||
+            length > unpairedSurrogateUdfName.size() - offset) return false;
+        output.assign(unpairedSurrogateUdfName.begin() + static_cast<size_t>(offset),
+            unpairedSurrogateUdfName.begin() + static_cast<size_t>(offset) + length);
+        return true;
+    };
+    spx3::UdfVolume unpairedSurrogateUdf;
+    if (!unpairedSurrogateUdf.Open(unpairedSurrogateReadAt,
+            unpairedSurrogateUdfName.size()) ||
+        unpairedSurrogateUdf.FindFile("PS3_GAME/USRDIR/EBOOT.ELF", rejectedUdfFile))
+        SPX3_TEST_FAIL();
+
     const auto tooSmall = spx3::InspectPs3Iso(isoProbe, 16 * spx3::kPs3IsoSectorSize);
     if (tooSmall.filesystem != spx3::Ps3IsoFilesystem::Unknown) SPX3_TEST_FAIL();
     udfProbe[anchor + 4] ^= 0xFF;
