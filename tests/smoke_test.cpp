@@ -1533,6 +1533,35 @@ int main() {
             SPX3_TEST_FAIL();
     }
 
+
+    // DSISR records the faulting instruction for alignment interrupts, while
+    // unrelated exceptions must leave DAR/DSISR available to the handler.
+    {
+        spx3::ppu::Interpreter cpu(128);
+        const std::uint32_t lhzMisaligned = (40U << 26U) | (6U << 21U) | 0x21U;
+        if (!cpu.Write32(0U, lhzMisaligned)) SPX3_TEST_FAIL();
+        cpu.state().gpr[6] = 0xCAFEBABEULL;
+        if (cpu.Step() != spx3::ppu::StepResult::Exception ||
+            cpu.state().exception_vector != 0x600U ||
+            cpu.state().dar != 0x21U ||
+            cpu.state().dsisr != (((lhzMisaligned & 0x78000000U) >> 17U) |
+                                  ((lhzMisaligned & 0x03E00000U) >> 16U) |
+                                  ((lhzMisaligned & 0x001F0000U) >> 16U)) ||
+            cpu.state().gpr[6] != 0xCAFEBABEULL)
+            SPX3_TEST_FAIL();
+
+        constexpr std::uint64_t savedDar = 0x123456789ABCDEF0ULL;
+        constexpr std::uint32_t savedDsisr = 0xA55A5AA5U;
+        cpu.state().dar = savedDar;
+        cpu.state().dsisr = savedDsisr;
+        cpu.state().pc = 4U;
+        if (!cpu.Write32(4U, 17U << 26U)) SPX3_TEST_FAIL(); // sc
+        if (cpu.Step() != spx3::ppu::StepResult::Exception ||
+            cpu.state().exception_vector != 0xC00U ||
+            cpu.state().dar != savedDar || cpu.state().dsisr != savedDsisr)
+            SPX3_TEST_FAIL();
+    }
+
     // LMW/STMW use the same sparse guest address space as scalar accesses.
     {
         spx3::memory::AddressSpace guest;
