@@ -1017,6 +1017,12 @@ public:
             }
             if (xo == 339U) { // mfspr
                 const unsigned spr = ((op >> 16) & 31U) | (((op >> 11) & 31U) << 5);
+                // Exception-save and data-storage registers are supervisor-only.
+                if (spr == 18U || spr == 19U || spr == 26U || spr == 27U) {
+                    constexpr std::uint64_t kMsrProblemState = 1ULL << (63U - 14U);
+                    if (state_.msr & kMsrProblemState)
+                        return RaiseExceptionAt(0x700U, 0U, current);
+                }
                 std::uint64_t value = 0;
                 if (!ReadSpecialRegister(spr, value)) return StepResult::InvalidInstruction;
                 state_.gpr[rt] = value;
