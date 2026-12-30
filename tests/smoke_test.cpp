@@ -104,6 +104,31 @@ int main() {
             SPX3_TEST_FAIL();
     }
 
+    // Failed guest stores must not invalidate an unrelated or overlapping
+    // reservation: only a completed write has reservation side effects.
+    {
+        spx3::memory::AddressSpace guest({
+            {0x1000ULL, 0x1000ULL, true, false},
+            {0x2000ULL, 0x1000ULL, true, true}
+        });
+        spx3::ppu::Interpreter cpu(guest);
+        auto& state = cpu.state();
+        state.reservationValid = true;
+        state.reservationAddress = 0x1000ULL;
+        state.reservationSize = 8U;
+        if (cpu.Write8(0x1000ULL, 0x11U) || !state.reservationValid)
+            SPX3_TEST_FAIL();
+        if (cpu.Write16(0x1000ULL, 0x2233U) || !state.reservationValid)
+            SPX3_TEST_FAIL();
+        if (cpu.Write32(0x1000ULL, 0x44556677U) || !state.reservationValid)
+            SPX3_TEST_FAIL();
+        if (cpu.Write64(0x1000ULL, 0x8899AABBCCDDEEFFULL) || !state.reservationValid)
+            SPX3_TEST_FAIL();
+        state.reservationAddress = 0x2000ULL;
+        if (!cpu.Write32(0x2000ULL, 0x12345678U) || state.reservationValid)
+            SPX3_TEST_FAIL();
+    }
+
     // Plaintext debug SELF reconstruction fixture (not a retail/decryption test).
     {
         std::vector<std::uint8_t> self(268U, 0);
