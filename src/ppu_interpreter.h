@@ -1309,6 +1309,10 @@ public:
             result.stopReason = Step();
             if (result.stopReason != StepResult::Executed) return result;
             ++result.instructions;
+            // The bounded interpreter uses one deterministic time-base tick
+            // per completed guest instruction until a cycle-accurate scheduler
+            // supplies hardware-specific timing.
+            AdvanceTimeBase(1U);
         }
         result.stopPc = state_.pc;
         result.budgetExhausted = true;
