@@ -974,6 +974,28 @@ int main() {
         if (cpu.state().dar != 127) SPX3_TEST_FAIL();
     }
 
+    // PPU mftb reads the low and high halves of the deterministic guest time base.
+    {
+        spx3::ppu::Interpreter cpu(128);
+        cpu.state().timeBase = 0x12345678ABCDEF01ULL;
+        const std::uint32_t mftbl = (31U << 26) | (6U << 21) |
+            (12U << 16) | (8U << 11) | (371U << 1);
+        const std::uint32_t mftbu = (31U << 26) | (7U << 21) |
+            (13U << 16) | (8U << 11) | (371U << 1);
+        if (!cpu.Write32(0, mftbl) || !cpu.Write32(4, mftbu) ||
+            cpu.Step() != spx3::ppu::StepResult::Executed ||
+            cpu.state().gpr[6] != 0xABCDEF01U)
+            SPX3_TEST_FAIL();
+        if (cpu.Step() != spx3::ppu::StepResult::Executed ||
+            cpu.state().gpr[7] != 0x12345678U)
+            SPX3_TEST_FAIL();
+        cpu.AdvanceTimeBase(0x100000002ULL);
+        cpu.state().pc = 0;
+        if (cpu.Step() != spx3::ppu::StepResult::Executed ||
+            cpu.state().gpr[6] != 0xCDEF0003U)
+            SPX3_TEST_FAIL();
+    }
+
     // PPU ADDIC / ADDIC. update XER carry and CR0.
     {
         spx3::ppu::Interpreter cpu(128);
