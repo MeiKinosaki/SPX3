@@ -1190,6 +1190,37 @@ int main() {
         if (cpu.Step()!=spx3::ppu::StepResult::Executed || cpu.state().gpr[4]!=0xFF00U) SPX3_TEST_FAIL();
     }
 
+    // PPU mfspr must trap when problem state reads supervisor-only registers.
+    {
+        spx3::ppu::Interpreter cpu(128);
+        constexpr std::uint64_t problemState = 1ULL << (63U - 14U);
+        cpu.state().pc = 0x20U;
+        cpu.state().msr = problemState | 0x1234U;
+        cpu.state().gpr[12] = 0xDEADBEEFCAFEBABEULL;
+        // mfspr r12,SRR0
+        const std::uint32_t mfsrr0 =
+            (31U << 26U) | (12U << 21U) | (26U << 16U) | (339U << 1U);
+        if (!cpu.Write32(0x20U, mfsrr0) ||
+            cpu.Step() != spx3::ppu::StepResult::Exception ||
+            cpu.state().exception_vector != 0x700U ||
+            cpu.state().pc != 0x700U ||
+            cpu.state().srr0 != 0x20U ||
+            cpu.state().srr1 != (problemState | 0x1234U) ||
+            cpu.state().gpr[12] != 0xDEADBEEFCAFEBABEULL)
+            SPX3_TEST_FAIL();
+
+        // User-accessible LR remains readable in problem state.
+        cpu.state().pc = 0x24U;
+        cpu.state().msr = problemState;
+        cpu.state().lr = 0x88U;
+        const std::uint32_t mflr = (31U << 26U) | (9U << 21U) |
+            (8U << 16U) | (339U << 1U);
+        if (!cpu.Write32(0x24U, mflr) ||
+            cpu.Step() != spx3::ppu::StepResult::Executed ||
+            cpu.state().gpr[9] != 0x88U)
+            SPX3_TEST_FAIL();
+    }
+
     // PPU machine-state register access and problem-state privilege checks.
     {
         spx3::ppu::Interpreter cpu(128);
