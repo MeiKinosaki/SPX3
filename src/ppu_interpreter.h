@@ -356,14 +356,36 @@ public:
         state_.srr0 = savedPc;
         state_.srr1 = state_.msr;
         state_.msr = 0;
-        state_.dsisr = syndrome;
+        // DSISR is architecturally updated by data-storage and alignment
+        // interrupts, not by unrelated program/system-call exceptions.
+        if (vector == 0x300U || vector == 0x600U) state_.dsisr = syndrome;
         state_.exception_vector = vector;
         state_.pc = vector;
         return StepResult::Exception;
     }
     StepResult RaiseAlignmentException(std::uint64_t address, std::uint64_t savedPc) noexcept {
         state_.dar = address;
-        return RaiseExceptionAt(0x600U, 0U, savedPc);
+        std::uint32_t instruction = 0U;
+        std::uint32_t syndrome = 0U;
+        if (Read32(savedPc, instruction)) {
+            const unsigned primary = instruction >> 26U;
+            // Book III, 5.5.8: encode the instruction fields used by
+            // alignment handlers in DSISR (D/DS form versus X form).
+            if (primary == 31U) {
+                syndrome = ((instruction & 0x00000006U) << 14U) |
+                           ((instruction & 0x02000000U) >> 8U) |
+                           ((instruction & 0x01E00000U) >> 11U) |
+                           ((instruction & 0x03E00000U) >> 16U) |
+                           ((instruction & 0x001F0000U) >> 16U);
+            } else {
+                syndrome = ((instruction & 0x00000003U) << 18U) |
+                           ((instruction & 0x04000000U) >> 12U) |
+                           ((instruction & 0x78000000U) >> 17U) |
+                           ((instruction & 0x03E00000U) >> 16U) |
+                           ((instruction & 0x001F0000U) >> 16U);
+            }
+        }
+        return RaiseExceptionAt(0x600U, syndrome, savedPc);
     }
     StepResult RaiseException(std::uint64_t vector, std::uint32_t syndrome = 0) noexcept {
         // Data-storage exceptions are raised after the current instruction has
