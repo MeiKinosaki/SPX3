@@ -1633,6 +1633,7 @@ int main() {
 
         cpu.state().pc = 8U;
         cpu.state().gpr[ra] = 64U;
+        cpu.state().gpr[rb] = 6U;
         const std::uint32_t lhzx = encode(rt, ra, rb, 279U);
         if (!cpu.Write32(8U, lhzx) ||
             cpu.Step() != spx3::ppu::StepResult::Executed ||
@@ -1640,14 +1641,16 @@ int main() {
             SPX3_TEST_FAIL();
 
         cpu.state().pc = 12U;
+        cpu.state().gpr[rb] = 6U;
         const std::uint32_t lhzux = encode(rt, ra, rb, 311U);
         if (!cpu.Write32(12U, lhzux) ||
             cpu.Step() != spx3::ppu::StepResult::Executed ||
-            cpu.state().gpr[rt] != 0xFF80U || cpu.state().gpr[ra] != 68U)
+            cpu.state().gpr[rt] != 0xFF80U || cpu.state().gpr[ra] != 70U)
             SPX3_TEST_FAIL();
 
         cpu.state().pc = 16U;
         cpu.state().gpr[ra] = 64U;
+        cpu.state().gpr[rb] = 6U;
         const std::uint32_t lhax = encode(rt, ra, rb, 343U);
         if (!cpu.Write32(16U, lhax) ||
             cpu.Step() != spx3::ppu::StepResult::Executed ||
@@ -1655,14 +1658,16 @@ int main() {
             SPX3_TEST_FAIL();
 
         cpu.state().pc = 20U;
+        cpu.state().gpr[rb] = 6U;
         const std::uint32_t lhaux = encode(rt, ra, rb, 375U);
         if (!cpu.Write32(20U, lhaux) ||
             cpu.Step() != spx3::ppu::StepResult::Executed ||
             cpu.state().gpr[rt] != 0xFFFFFFFFFFFFFF80ULL ||
-            cpu.state().gpr[ra] != 68U)
+            cpu.state().gpr[ra] != 70U)
             SPX3_TEST_FAIL();
 
         cpu.state().pc = 24U;
+        cpu.state().gpr[rb] = 4U;
         cpu.state().gpr[ra] = 64U;
         cpu.state().gpr[rt] = 0xA1B2C3D4U;
         const std::uint32_t stbx = encode(rt, ra, rb, 215U);
