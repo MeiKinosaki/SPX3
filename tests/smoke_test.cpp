@@ -231,6 +231,48 @@ int main() {
             SPX3_TEST_FAIL();
     }
 
+    // Indexed 64-bit PPU loads report DSI without changing RT or an update RA.
+    {
+        const unsigned loadXos[] = {21U, 53U}; // LDX, LDUX
+        for (const unsigned xo : loadXos) {
+            spx3::memory::AddressSpace guest({{0U, 0x1000U, true, true}});
+            spx3::ppu::Interpreter cpu(guest);
+            auto& state = cpu.state();
+            state.gpr[3] = 0xAABBCCDDEEFF0011ULL;
+            state.gpr[4] = 0x2004U;
+            state.gpr[5] = 0U;
+            const std::uint32_t instruction = (31U << 26U) | (3U << 21U) |
+                (4U << 16U) | (5U << 11U) | (xo << 1U);
+            if (!cpu.Write32(0U, instruction) ||
+                cpu.Step() != spx3::ppu::StepResult::Exception ||
+                state.exception_vector != 0x300U || state.dar != 0x2004U ||
+                state.dsisr != 0x40000000U ||
+                state.gpr[3] != 0xAABBCCDDEEFF0011ULL || state.gpr[4] != 0x2004U)
+                SPX3_TEST_FAIL();
+        }
+    }
+
+    // Indexed 64-bit PPU stores report DSI without changing RT or an update RA.
+    {
+        const unsigned storeXos[] = {149U, 181U}; // STDX, STDUX
+        for (const unsigned xo : storeXos) {
+            spx3::memory::AddressSpace guest({{0U, 0x1000U, true, true}});
+            spx3::ppu::Interpreter cpu(guest);
+            auto& state = cpu.state();
+            state.gpr[3] = 0x1122334455667788ULL;
+            state.gpr[4] = 0x2004U;
+            state.gpr[5] = 0U;
+            const std::uint32_t instruction = (31U << 26U) | (3U << 21U) |
+                (4U << 16U) | (5U << 11U) | (xo << 1U);
+            if (!cpu.Write32(0U, instruction) ||
+                cpu.Step() != spx3::ppu::StepResult::Exception ||
+                state.exception_vector != 0x300U || state.dar != 0x2004U ||
+                state.dsisr != 0x42000000U ||
+                state.gpr[3] != 0x1122334455667788ULL || state.gpr[4] != 0x2004U)
+                SPX3_TEST_FAIL();
+        }
+    }
+
     // Conditional stores require natural alignment and raise the alignment
     // exception rather than silently reporting a failed reservation.
     {
