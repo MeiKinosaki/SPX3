@@ -231,6 +231,46 @@ int main() {
             SPX3_TEST_FAIL();
     }
 
+    // PPU data accesses must honor guest-region read/write permissions and
+    // report the effective address plus the correct DSI syndrome.
+    {
+        {
+            spx3::memory::AddressSpace guest({
+                {0U, 0x1000U, true, true},
+                {0x1000U, 0x1000U, false, true}
+            });
+            spx3::ppu::Interpreter cpu(guest);
+            auto& state = cpu.state();
+            state.gpr[4] = 0x1000U;
+            state.gpr[3] = 0xDEADBEEFU;
+            const std::uint32_t lwz = (32U << 26U) | (3U << 21U) | (4U << 16U);
+            if (!cpu.Write32(0U, lwz) ||
+                cpu.Step() != spx3::ppu::StepResult::Exception ||
+                state.exception_vector != 0x300U || state.dar != 0x1000U ||
+                state.dsisr != 0x40000000U || state.gpr[3] != 0xDEADBEEFU)
+                SPX3_TEST_FAIL();
+        }
+        {
+            spx3::memory::AddressSpace guest({
+                {0U, 0x1000U, true, true},
+                {0x1000U, 0x1000U, true, false}
+            });
+            spx3::ppu::Interpreter cpu(guest);
+            auto& state = cpu.state();
+            state.gpr[4] = 0x1000U;
+            state.gpr[3] = 0x12345678U;
+            const std::uint32_t stw = (36U << 26U) | (3U << 21U) | (4U << 16U);
+            if (!cpu.Write32(0U, stw) ||
+                cpu.Step() != spx3::ppu::StepResult::Exception ||
+                state.exception_vector != 0x300U || state.dar != 0x1000U ||
+                state.dsisr != 0x42000000U)
+                SPX3_TEST_FAIL();
+            std::uint32_t unchanged = 1U;
+            if (!guest.Read32(0x1000U, unchanged) || unchanged != 0U)
+                SPX3_TEST_FAIL();
+        }
+    }
+
     // Indexed 64-bit PPU loads report DSI without changing RT or an update RA.
     {
         const unsigned loadXos[] = {21U, 53U}; // LDX, LDUX
