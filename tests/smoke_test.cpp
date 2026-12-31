@@ -281,11 +281,11 @@ int main() {
                                    (2U << 11U) | (1014U << 1U);
         state.gpr[1] = 0x40U;
         state.gpr[2] = 0U;
+        for (std::uint32_t i = 0; i < 128U; ++i)
+            if (!cpu.Write8(i, 0xA5U)) SPX3_TEST_FAIL();
         state.reservationValid = true;
         state.reservationAddress = 0x20U;
         state.reservationSize = 4U;
-        for (std::uint32_t i = 0; i < 128U; ++i)
-            if (!cpu.Write8(i, 0xA5U)) SPX3_TEST_FAIL();
         if (!cpu.Write32(0x100U, dcbz) ||
             (state.pc = 0x100U, cpu.Step()) != spx3::ppu::StepResult::Executed ||
             state.reservationValid)
@@ -305,8 +305,8 @@ int main() {
         state.reservationValid = true;
         state.reservationAddress = 0x20U;
         state.reservationSize = 4U;
-        if (!cpu.Write8(0U, 0x5AU) || !cpu.Write32(0x20U, dcbz)) SPX3_TEST_FAIL();
-        state.pc = 0x20U;
+        if (!cpu.Write8(0U, 0x5AU) || !cpu.Write32(0x3CU, dcbz)) SPX3_TEST_FAIL();
+        state.pc = 0x3CU;
         if (cpu.Step() != spx3::ppu::StepResult::Exception ||
             state.dar != 0x40U || !state.reservationValid)
             SPX3_TEST_FAIL();
