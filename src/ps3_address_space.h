@@ -23,11 +23,22 @@ public:
  bool IsMapped(std::uint64_t address,std::size_t length,Access access) const noexcept {
   if(!length)return true;
   if(address>UINT64_MAX-(length-1))return false;
-  const auto last=address+length-1;
-  for(const auto&r:regions_){
-   if(!r.size||r.base>UINT64_MAX-(r.size-1))continue;
-   if(address>=r.base&&last<=r.base+r.size-1)return access==Access::Read?r.readable:r.writable;
-  } return false;
+  std::uint64_t current=address;
+  const std::uint64_t last=address+length-1;
+  while(current<=last){
+   std::uint64_t coveredThrough=current;
+   for(const auto&r:regions_){
+    if(!r.size||r.base>UINT64_MAX-(r.size-1))continue;
+    const auto regionLast=r.base+r.size-1;
+    const bool permitted=access==Access::Read?r.readable:r.writable;
+    if(permitted&&r.base<=current&&current<=regionLast)
+     coveredThrough=std::max(coveredThrough,std::min(last,regionLast));
+   }
+   if(coveredThrough<current)return false;
+   if(coveredThrough==last)return true;
+   current=coveredThrough+1U;
+  }
+  return true;
  }
  bool Read(std::uint64_t address,void* destination,std::size_t length) const noexcept {
   if(!destination&&length)return false;
