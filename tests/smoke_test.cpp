@@ -269,6 +269,26 @@ int main() {
             SPX3_TEST_FAIL();
     }
 
+    // A hole between otherwise adjacent-looking regions is never mapped.
+    {
+        spx3::memory::AddressSpace guest({
+            {0U, 0x1000U, true, true},
+            {0x1001U, 0x0FFFU, true, true}
+        });
+        const std::uint8_t payload[4] = {0x10U, 0x20U, 0x30U, 0x40U};
+        std::uint8_t restored[4]{};
+        if (guest.IsMapped(0x0FFEU, sizeof(payload), spx3::memory::Access::Read) ||
+            guest.Read(0x0FFEU, restored, sizeof(restored)) ||
+            guest.Write(0x0FFEU, payload, sizeof(payload)))
+            SPX3_TEST_FAIL();
+    }
+    {
+        spx3::memory::AddressSpace guest;
+        if (guest.IsMapped(UINT64_MAX - 1U, 4U, spx3::memory::Access::Read) ||
+            guest.IsMapped(UINT64_MAX - 1U, 4U, spx3::memory::Access::Write))
+            SPX3_TEST_FAIL();
+    }
+
     // PPU data accesses must honor guest-region read/write permissions and
     // report the effective address plus the correct DSI syndrome.
     {
