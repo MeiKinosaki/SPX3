@@ -142,6 +142,22 @@ public:
         InvalidateReservationForWrite(address, 4U);
         return true;
     }
+    // Commit a multiword guest store as one address-space transaction. This
+    // prevents resource-limit failures from leaving an STMW prefix visible.
+    bool WriteBytes(std::uint64_t address, const std::uint8_t* bytes,
+                    std::size_t length) noexcept {
+        if (!bytes && length != 0U) return false;
+        if (addressSpace_) {
+            if (!addressSpace_->Write(address, bytes, length)) return false;
+        } else {
+            if (address > memory_.size() ||
+                memory_.size() - static_cast<std::size_t>(address) < length) return false;
+            if (length != 0U)
+                std::memcpy(memory_.data() + static_cast<std::size_t>(address), bytes, length);
+        }
+        InvalidateReservationForWrite(address, length);
+        return true;
+    }
     bool CanReadRange(std::uint64_t address, std::size_t length) const noexcept {
         if (addressSpace_) return addressSpace_->IsMapped(address, length, memory::Access::Read);
         return address <= memory_.size() && memory_.size() - static_cast<std::size_t>(address) >= length;
@@ -596,11 +612,18 @@ public:
                 state_.dar = base;
                 return RaiseException(0x300, 0x42000000U);
             }
+            std::array<std::uint8_t, 128U> transfer{};
             for (unsigned reg = rt; reg < 32; ++reg) {
-                if (!Write32(base + (reg - rt) * 4U, static_cast<std::uint32_t>(state_.gpr[reg]))) {
-                    state_.dar = base + (reg - rt) * 4U;
-                    return RaiseException(0x300, 0x42000000U);
-                }
+                const std::uint32_t value = static_cast<std::uint32_t>(state_.gpr[reg]);
+                const std::size_t offset = static_cast<std::size_t>(reg - rt) * 4U;
+                transfer[offset] = static_cast<std::uint8_t>(value >> 24U);
+                transfer[offset + 1U] = static_cast<std::uint8_t>(value >> 16U);
+                transfer[offset + 2U] = static_cast<std::uint8_t>(value >> 8U);
+                transfer[offset + 3U] = static_cast<std::uint8_t>(value);
+            }
+            if (!WriteBytes(base, transfer.data(), static_cast<std::size_t>(count * 4U))) {
+                state_.dar = base;
+                return RaiseException(0x300, 0x42000000U);
             }
             return StepResult::Executed;
         }
