@@ -239,8 +239,9 @@ public:
  }
 
  bool ReserveRange(std::uint64_t base, std::uint64_t size) noexcept {
-  if (!size || !IsMapped(base, static_cast<std::size_t>(size), Access::Write) ||
-      size > UINT64_MAX - base) return false;
+  if (!size || size > UINT64_MAX - base ||
+      size > static_cast<std::uint64_t>(std::numeric_limits<std::size_t>::max()) ||
+      !IsMapped(base, static_cast<std::size_t>(size), Access::Write)) return false;
   const auto end = base + size;
   for (const auto& range : reservedRanges_) {
    const auto otherEnd = range.first + range.second;
