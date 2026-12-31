@@ -289,6 +289,16 @@ int main() {
             SPX3_TEST_FAIL();
     }
 
+    // Reservation ranges reject arithmetic overflow before narrowing sizes.
+    {
+        spx3::memory::AddressSpace guest;
+        if (guest.ReserveRange(UINT64_MAX - 1U, 4U) ||
+            !guest.ReserveRange(0x1000U, 16U) ||
+            guest.ReserveRange(0x1008U, 8U) ||
+            !guest.UnreserveRange(0x1000U))
+            SPX3_TEST_FAIL();
+    }
+
     // PPU data accesses must honor guest-region read/write permissions and
     // report the effective address plus the correct DSI syndrome.
     {
