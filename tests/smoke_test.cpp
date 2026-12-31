@@ -1567,6 +1567,72 @@ int main() {
             SPX3_TEST_FAIL();
     }
 
+    // Indexed update loads/stores must preserve RA on faults and only
+    // publish the effective address after a successful memory operation.
+    {
+        spx3::ppu::Interpreter cpu(256);
+        constexpr unsigned ra = 1U, rb = 2U, rt = 3U;
+        cpu.state().gpr[ra] = 0x1000U;
+        cpu.state().gpr[rb] = 4U;
+        cpu.state().gpr[rt] = 0xAABBCCDDU;
+
+        // lwzux r3,r1,r2: a failed load must not change RT or update RA.
+        const std::uint32_t lwzux = (31U << 26U) | (rt << 21U) |
+                                    (ra << 16U) | (rb << 11U) | (55U << 1U);
+        if (!cpu.Write32(0U, lwzux) ||
+            cpu.Step() != spx3::ppu::StepResult::Exception ||
+            cpu.state().exception_vector != 0x300U ||
+            cpu.state().dar != 0x1004U ||
+            cpu.state().dsisr != 0x40000000U ||
+            cpu.state().srr0 != 0U ||
+            cpu.state().gpr[ra] != 0x1000U ||
+            cpu.state().gpr[rt] != 0xAABBCCDDU)
+            SPX3_TEST_FAIL();
+
+        // stwux r3,r1,r2: failed write must preserve RA and report store DSI.
+        cpu.state().pc = 4U;
+        cpu.state().msr = 0U;
+        const std::uint32_t stwux = (31U << 26U) | (rt << 21U) |
+                                    (ra << 16U) | (rb << 11U) | (183U << 1U);
+        if (!cpu.Write32(4U, stwux) ||
+            cpu.Step() != spx3::ppu::StepResult::Exception ||
+            cpu.state().exception_vector != 0x300U ||
+            cpu.state().dar != 0x1004U ||
+            cpu.state().dsisr != 0x42000000U ||
+            cpu.state().srr0 != 4U ||
+            cpu.state().gpr[ra] != 0x1000U)
+            SPX3_TEST_FAIL();
+    }
+
+    // Successful indexed update operations publish the effective address.
+    {
+        spx3::ppu::Interpreter cpu(256);
+        constexpr unsigned ra = 1U, rb = 2U, rt = 3U;
+        cpu.state().gpr[ra] = 64U;
+        cpu.state().gpr[rb] = 4U;
+        if (!cpu.Write32(68U, 0x12345678U)) SPX3_TEST_FAIL();
+        const std::uint32_t lwzux = (31U << 26U) | (rt << 21U) |
+                                    (ra << 16U) | (rb << 11U) | (55U << 1U);
+        if (!cpu.Write32(0U, lwzux) ||
+            cpu.Step() != spx3::ppu::StepResult::Executed ||
+            cpu.state().gpr[rt] != 0x12345678U ||
+            cpu.state().gpr[ra] != 68U)
+            SPX3_TEST_FAIL();
+        cpu.state().pc = 4U;
+        cpu.state().gpr[ra] = 80U;
+        cpu.state().gpr[rb] = 4U;
+        cpu.state().gpr[rt] = 0xCAFEBABEU;
+        const std::uint32_t stwux = (31U << 26U) | (rt << 21U) |
+                                    (ra << 16U) | (rb << 11U) | (183U << 1U);
+        if (!cpu.Write32(4U, stwux) ||
+            cpu.Step() != spx3::ppu::StepResult::Executed ||
+            cpu.state().gpr[ra] != 84U)
+            SPX3_TEST_FAIL();
+        std::uint32_t stored = 0U;
+        if (!cpu.Read32(84U, stored) || stored != 0xCAFEBABEU)
+            SPX3_TEST_FAIL();
+    }
+
     // PPU fetch/load/store uses the shared sparse PS3 address space.
     {
         spx3::memory::AddressSpace guest;
