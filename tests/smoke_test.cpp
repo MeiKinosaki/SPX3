@@ -273,6 +273,27 @@ int main() {
         }
     }
 
+    // PPU ordering instructions are recognized and advance execution without
+    // modifying general-purpose or condition registers in the interpreter model.
+    {
+        const std::uint32_t barriers[] = {
+            (31U << 26U) | (150U << 1U), // isync
+            (31U << 26U) | (598U << 1U), // sync / lwsync encoding class
+            (31U << 26U) | (854U << 1U)  // eieio
+        };
+        for (const std::uint32_t instruction : barriers) {
+            spx3::ppu::Interpreter cpu(64U);
+            auto& state = cpu.state();
+            state.gpr[3] = 0x1122334455667788ULL;
+            state.cr = 0xA5A55A5AU;
+            if (!cpu.Write32(0U, instruction) ||
+                cpu.Step() != spx3::ppu::StepResult::Executed ||
+                state.pc != 4U || state.gpr[3] != 0x1122334455667788ULL ||
+                state.cr != 0xA5A55A5AU)
+                SPX3_TEST_FAIL();
+        }
+    }
+
     // Conditional stores require natural alignment and raise the alignment
     // exception rather than silently reporting a failed reservation.
     {
