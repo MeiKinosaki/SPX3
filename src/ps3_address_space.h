@@ -27,14 +27,17 @@ public:
   const std::uint64_t last=address+length-1;
   while(current<=last){
    std::uint64_t coveredThrough=current;
+   bool foundPermittedRegion=false;
    for(const auto&r:regions_){
     if(!r.size||r.base>UINT64_MAX-(r.size-1))continue;
     const auto regionLast=r.base+r.size-1;
     const bool permitted=access==Access::Read?r.readable:r.writable;
-    if(permitted&&r.base<=current&&current<=regionLast)
+    if(permitted&&r.base<=current&&current<=regionLast){
+     foundPermittedRegion=true;
      coveredThrough=std::max(coveredThrough,std::min(last,regionLast));
+    }
    }
-   if(coveredThrough<current)return false;
+   if(!foundPermittedRegion)return false;
    if(coveredThrough==last)return true;
    current=coveredThrough+1U;
   }
