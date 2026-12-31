@@ -1540,6 +1540,33 @@ int main() {
         if (cpu.state().dar != 254U) SPX3_TEST_FAIL();
     }
 
+    // STMW must not expose a partial register prefix when the sparse
+    // address-space page budget cannot commit the complete transfer.
+    {
+        spx3::memory::AddressSpace guest(
+            {{0x1000ULL, 0x3000ULL, true, true}},
+            spx3::memory::AddressSpace::kPageSize);
+        spx3::ppu::Interpreter cpu(guest);
+        constexpr std::uint32_t sentinel = 0xDEADBEEFU;
+        if (!guest.Write32(0x1FFCU, sentinel)) SPX3_TEST_FAIL();
+        cpu.state().pc = 0x1000U;
+        cpu.state().gpr[30] = 0x11223344U;
+        cpu.state().gpr[31] = 0x55667788U;
+        const std::uint32_t stmw = (47U << 26U) | (30U << 21U) | 0x0FFCU;
+        if (!guest.Write32(0x1000U, stmw) ||
+            cpu.Step() != spx3::ppu::StepResult::Exception)
+            SPX3_TEST_FAIL();
+        std::uint32_t preserved = 0U;
+        if (!guest.Read32(0x1FFCU, preserved) || preserved != sentinel ||
+            cpu.state().exception_vector != 0x300U ||
+            cpu.state().dar != 0x1FFCU ||
+            cpu.state().dsisr != 0x42000000U ||
+            cpu.state().srr0 != 0x1000U)
+            SPX3_TEST_FAIL();
+        if (guest.CommittedBytes() != spx3::memory::AddressSpace::kPageSize)
+            SPX3_TEST_FAIL();
+    }
+
     // PPU fetch/load/store uses the shared sparse PS3 address space.
     {
         spx3::memory::AddressSpace guest;
