@@ -1074,11 +1074,10 @@ public:
                     state_.dar = effectiveAddress;
                     return RaiseException(0x300U, 0x42000000U);
                 }
-                for (std::uint64_t offset = 0; offset < kPpuCacheLineBytes; ++offset) {
-                    if (!Write8(blockAddress + offset, 0U)) {
-                        state_.dar = effectiveAddress;
-                        return RaiseException(0x300U, 0x42000000U);
-                    }
+                const std::array<std::uint8_t, kPpuCacheLineBytes> zeroLine{};
+                if (!WriteBytes(blockAddress, zeroLine.data(), zeroLine.size())) {
+                    state_.dar = effectiveAddress;
+                    return RaiseException(0x300U, 0x42000000U);
                 }
                 return StepResult::Executed;
             }
