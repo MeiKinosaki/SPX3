@@ -289,6 +289,17 @@ int main() {
             SPX3_TEST_FAIL();
     }
 
+    // Impossible multi-page writes are rejected before page-list allocation.
+    {
+        spx3::memory::AddressSpace guest(
+            {{0U, 1ULL << 40U, true, true}},
+            spx3::memory::AddressSpace::kPageSize);
+        std::array<std::uint8_t, 2U * spx3::memory::AddressSpace::kPageSize> payload{};
+        if (guest.Write(0U, payload.data(), payload.size()) ||
+            guest.CommittedPageCount() != 0U)
+            SPX3_TEST_FAIL();
+    }
+
     // Reservation ranges reject arithmetic overflow before narrowing sizes.
     {
         spx3::memory::AddressSpace guest;
