@@ -67,6 +67,10 @@ public:
   if(!length)return true;
   const std::uint64_t firstPage=address/kPageSize;
   const std::uint64_t lastPage=(address+length-1)/kPageSize;
+  // A successful write must have every touched page committed at once.
+  // Reject impossible spans before reserving or walking a potentially huge
+  // page list; this bounds preflight work by the guest-memory page budget.
+  if (lastPage - firstPage + 1U > maxPages_) return false;
   // The overwhelmingly common small guest stores fit in one page. Commit
   // that page directly instead of allocating a temporary vector on every write.
   if (firstPage == lastPage) {
