@@ -273,6 +273,47 @@ int main() {
         }
     }
 
+    // DCBZ commits a complete 128-byte cache line as one write transaction.
+    {
+        spx3::ppu::Interpreter cpu(256U);
+        auto& state = cpu.state();
+        const std::uint32_t dcbz = (31U << 26U) | (1U << 16U) |
+                                   (2U << 11U) | (1014U << 1U);
+        state.gpr[1] = 0x40U;
+        state.gpr[2] = 0U;
+        state.reservationValid = true;
+        state.reservationAddress = 0x20U;
+        state.reservationSize = 4U;
+        for (std::uint32_t i = 0; i < 128U; ++i)
+            if (!cpu.Write8(i, 0xA5U)) SPX3_TEST_FAIL();
+        if (!cpu.Write32(0x100U, dcbz) ||
+            (state.pc = 0x100U, cpu.Step()) != spx3::ppu::StepResult::Executed ||
+            state.reservationValid)
+            SPX3_TEST_FAIL();
+        for (std::uint32_t i = 0; i < 128U; ++i) {
+            std::uint8_t value = 0xFFU;
+            if (!cpu.Read8(i, value) || value != 0U) SPX3_TEST_FAIL();
+        }
+    }
+    {
+        spx3::ppu::Interpreter cpu(64U);
+        auto& state = cpu.state();
+        const std::uint32_t dcbz = (31U << 26U) | (1U << 16U) |
+                                   (2U << 11U) | (1014U << 1U);
+        state.gpr[1] = 0x40U;
+        state.gpr[2] = 0U;
+        state.reservationValid = true;
+        state.reservationAddress = 0x20U;
+        state.reservationSize = 4U;
+        if (!cpu.Write8(0U, 0x5AU) || !cpu.Write32(0x20U, dcbz)) SPX3_TEST_FAIL();
+        state.pc = 0x20U;
+        if (cpu.Step() != spx3::ppu::StepResult::Exception ||
+            state.dar != 0x40U || !state.reservationValid)
+            SPX3_TEST_FAIL();
+        std::uint8_t value = 0U;
+        if (!cpu.Read8(0U, value) || value != 0x5AU) SPX3_TEST_FAIL();
+    }
+
     // PPU ordering instructions are recognized and advance execution without
     // modifying general-purpose or condition registers in the interpreter model.
     {
