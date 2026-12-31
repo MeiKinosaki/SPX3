@@ -1604,6 +1604,104 @@ int main() {
             SPX3_TEST_FAIL();
     }
 
+    // Indexed byte/halfword operations: endian order, sign extension,
+    // update-form base writes, and byte/halfword stores.
+    {
+        spx3::ppu::Interpreter cpu(256);
+        constexpr unsigned ra = 1U, rb = 2U, rt = 3U;
+        const auto encode = [](unsigned target, unsigned base, unsigned index, unsigned xo) {
+            return (31U << 26U) | (target << 21U) | (base << 16U) |
+                   (index << 11U) | (xo << 1U);
+        };
+        cpu.state().gpr[ra] = 64U;
+        cpu.state().gpr[rb] = 4U;
+        if (!cpu.Write8(68U, 0xFEU) || !cpu.Write16(70U, 0xFF80U))
+            SPX3_TEST_FAIL();
+
+        const std::uint32_t lbzx = encode(rt, ra, rb, 87U);
+        if (!cpu.Write32(0U, lbzx) ||
+            cpu.Step() != spx3::ppu::StepResult::Executed ||
+            cpu.state().gpr[rt] != 0xFEU || cpu.state().gpr[ra] != 64U)
+            SPX3_TEST_FAIL();
+
+        cpu.state().pc = 4U;
+        const std::uint32_t lbzux = encode(rt, ra, rb, 119U);
+        if (!cpu.Write32(4U, lbzux) ||
+            cpu.Step() != spx3::ppu::StepResult::Executed ||
+            cpu.state().gpr[rt] != 0xFEU || cpu.state().gpr[ra] != 68U)
+            SPX3_TEST_FAIL();
+
+        cpu.state().pc = 8U;
+        cpu.state().gpr[ra] = 64U;
+        const std::uint32_t lhzx = encode(rt, ra, rb, 279U);
+        if (!cpu.Write32(8U, lhzx) ||
+            cpu.Step() != spx3::ppu::StepResult::Executed ||
+            cpu.state().gpr[rt] != 0xFF80U || cpu.state().gpr[ra] != 64U)
+            SPX3_TEST_FAIL();
+
+        cpu.state().pc = 12U;
+        const std::uint32_t lhzux = encode(rt, ra, rb, 311U);
+        if (!cpu.Write32(12U, lhzux) ||
+            cpu.Step() != spx3::ppu::StepResult::Executed ||
+            cpu.state().gpr[rt] != 0xFF80U || cpu.state().gpr[ra] != 68U)
+            SPX3_TEST_FAIL();
+
+        cpu.state().pc = 16U;
+        cpu.state().gpr[ra] = 64U;
+        const std::uint32_t lhax = encode(rt, ra, rb, 343U);
+        if (!cpu.Write32(16U, lhax) ||
+            cpu.Step() != spx3::ppu::StepResult::Executed ||
+            cpu.state().gpr[rt] != 0xFFFFFFFFFFFFFF80ULL)
+            SPX3_TEST_FAIL();
+
+        cpu.state().pc = 20U;
+        const std::uint32_t lhaux = encode(rt, ra, rb, 375U);
+        if (!cpu.Write32(20U, lhaux) ||
+            cpu.Step() != spx3::ppu::StepResult::Executed ||
+            cpu.state().gpr[rt] != 0xFFFFFFFFFFFFFF80ULL ||
+            cpu.state().gpr[ra] != 68U)
+            SPX3_TEST_FAIL();
+
+        cpu.state().pc = 24U;
+        cpu.state().gpr[ra] = 64U;
+        cpu.state().gpr[rt] = 0xA1B2C3D4U;
+        const std::uint32_t stbx = encode(rt, ra, rb, 215U);
+        if (!cpu.Write32(24U, stbx) ||
+            cpu.Step() != spx3::ppu::StepResult::Executed)
+            SPX3_TEST_FAIL();
+        std::uint8_t byte = 0U;
+        if (!cpu.Read8(68U, byte) || byte != 0xD4U)
+            SPX3_TEST_FAIL();
+
+        cpu.state().pc = 28U;
+        cpu.state().gpr[ra] = 72U;
+        const std::uint32_t stbux = encode(rt, ra, rb, 247U);
+        if (!cpu.Write32(28U, stbux) ||
+            cpu.Step() != spx3::ppu::StepResult::Executed ||
+            cpu.state().gpr[ra] != 76U ||
+            !cpu.Read8(76U, byte) || byte != 0xD4U)
+            SPX3_TEST_FAIL();
+
+        cpu.state().pc = 32U;
+        cpu.state().gpr[ra] = 64U;
+        const std::uint32_t sthx = encode(rt, ra, rb, 407U);
+        if (!cpu.Write32(32U, sthx) ||
+            cpu.Step() != spx3::ppu::StepResult::Executed)
+            SPX3_TEST_FAIL();
+        std::uint16_t half = 0U;
+        if (!cpu.Read16(68U, half) || half != 0xC3D4U)
+            SPX3_TEST_FAIL();
+
+        cpu.state().pc = 36U;
+        cpu.state().gpr[ra] = 80U;
+        const std::uint32_t sthux = encode(rt, ra, rb, 439U);
+        if (!cpu.Write32(36U, sthux) ||
+            cpu.Step() != spx3::ppu::StepResult::Executed ||
+            cpu.state().gpr[ra] != 84U ||
+            !cpu.Read16(84U, half) || half != 0xC3D4U)
+            SPX3_TEST_FAIL();
+    }
+
     // Non-update indexed lwzx/stwx faults must report the effective
     // address without modifying the destination/source registers.
     {
