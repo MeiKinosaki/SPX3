@@ -1707,6 +1707,103 @@ int main() {
             SPX3_TEST_FAIL();
     }
 
+    // Indexed byte/halfword faults must preserve destination and update bases.
+    {
+        spx3::ppu::Interpreter cpu(256);
+        constexpr unsigned ra = 1U, rb = 2U, rt = 3U;
+        const auto encode = [](unsigned target, unsigned base, unsigned index, unsigned xo) {
+            return (31U << 26U) | (target << 21U) | (base << 16U) |
+                   (index << 11U) | (xo << 1U);
+        };
+        cpu.state().gpr[ra] = 0x2000U;
+        cpu.state().gpr[rb] = 4U;
+        cpu.state().gpr[rt] = 0x12345678U;
+        const unsigned loadXos[] = {87U, 119U, 279U, 311U, 343U, 375U};
+        for (unsigned n = 0; n < sizeof(loadXos) / sizeof(loadXos[0]); ++n) {
+            cpu.state().pc = n * 4U;
+            cpu.state().msr = 0U;
+            cpu.state().gpr[ra] = 0x2000U;
+            cpu.state().gpr[rt] = 0x12345678U;
+            const auto instruction = encode(rt, ra, rb, loadXos[n]);
+            if (!cpu.Write32(cpu.state().pc, instruction) ||
+                cpu.Step() != spx3::ppu::StepResult::Exception ||
+                cpu.state().exception_vector != 0x300U ||
+                cpu.state().dar != 0x2004U ||
+                cpu.state().dsisr != 0x40000000U ||
+                cpu.state().gpr[rt] != 0x12345678U ||
+                cpu.state().gpr[ra] != 0x2000U)
+                SPX3_TEST_FAIL();
+        }
+
+        const unsigned storeXos[] = {215U, 247U, 407U, 439U};
+        for (unsigned n = 0; n < sizeof(storeXos) / sizeof(storeXos[0]); ++n) {
+            cpu.state().pc = 32U + n * 4U;
+            cpu.state().msr = 0U;
+            cpu.state().gpr[ra] = 0x2000U;
+            cpu.state().gpr[rt] = 0xAABBCCDDU;
+            const auto instruction = encode(rt, ra, rb, storeXos[n]);
+            if (!cpu.Write32(cpu.state().pc, instruction) ||
+                cpu.Step() != spx3::ppu::StepResult::Exception ||
+                cpu.state().exception_vector != 0x300U ||
+                cpu.state().dar != 0x2004U ||
+                cpu.state().dsisr != 0x42000000U ||
+                cpu.state().gpr[ra] != 0x2000U ||
+                cpu.state().gpr[rt] != 0xAABBCCDDU)
+                SPX3_TEST_FAIL();
+        }
+    }
+
+    // Byte-reversed indexed loads/stores preserve the guest big-endian memory
+    // model while reversing the value at the instruction boundary.
+    {
+        spx3::ppu::Interpreter cpu(256);
+        constexpr unsigned ra = 1U, rb = 2U, rt = 3U;
+        const auto encode = [](unsigned target, unsigned base, unsigned index, unsigned xo) {
+            return (31U << 26U) | (target << 21U) | (base << 16U) |
+                   (index << 11U) | (xo << 1U);
+        };
+        cpu.state().gpr[ra] = 64U;
+        cpu.state().gpr[rb] = 4U;
+        if (!cpu.Write32(68U, 0x11223344U) ||
+            !cpu.Write16(72U, 0x5566U))
+            SPX3_TEST_FAIL();
+
+        const auto lwbrx = encode(rt, ra, rb, 534U);
+        if (!cpu.Write32(0U, lwbrx) ||
+            cpu.Step() != spx3::ppu::StepResult::Executed ||
+            cpu.state().gpr[rt] != 0x44332211U)
+            SPX3_TEST_FAIL();
+
+        cpu.state().pc = 4U;
+        cpu.state().gpr[rb] = 8U;
+        const auto lhbrx = encode(rt, ra, rb, 790U);
+        if (!cpu.Write32(4U, lhbrx) ||
+            cpu.Step() != spx3::ppu::StepResult::Executed ||
+            cpu.state().gpr[rt] != 0x6655U)
+            SPX3_TEST_FAIL();
+
+        cpu.state().pc = 8U;
+        cpu.state().gpr[rb] = 12U;
+        cpu.state().gpr[rt] = 0xA1B2C3D4U;
+        const auto stwbrx = encode(rt, ra, rb, 662U);
+        if (!cpu.Write32(8U, stwbrx) ||
+            cpu.Step() != spx3::ppu::StepResult::Executed)
+            SPX3_TEST_FAIL();
+        std::uint32_t word = 0U;
+        if (!cpu.Read32(76U, word) || word != 0xD4C3B2A1U)
+            SPX3_TEST_FAIL();
+
+        cpu.state().pc = 12U;
+        cpu.state().gpr[rb] = 16U;
+        const auto sthbrx = encode(rt, ra, rb, 918U);
+        if (!cpu.Write32(12U, sthbrx) ||
+            cpu.Step() != spx3::ppu::StepResult::Executed)
+            SPX3_TEST_FAIL();
+        std::uint16_t half = 0U;
+        if (!cpu.Read16(80U, half) || half != 0xD4C3U)
+            SPX3_TEST_FAIL();
+    }
+
     // Non-update indexed lwzx/stwx faults must report the effective
     // address without modifying the destination/source registers.
     {
