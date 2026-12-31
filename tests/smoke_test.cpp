@@ -129,6 +129,80 @@ int main() {
             SPX3_TEST_FAIL();
     }
 
+    // PPU 64-bit reservation sequence: LDARX captures an aligned doubleword,
+    // and STDCX. commits only while the matching 8-byte reservation survives.
+    {
+        spx3::ppu::Interpreter cpu(128U);
+        auto& state = cpu.state();
+        state.gpr[4] = 0x20U;
+        state.gpr[5] = 0U;
+        const std::uint64_t original = 0x1122334455667788ULL;
+        if (!cpu.Write64(0x20U, original)) SPX3_TEST_FAIL();
+        const std::uint32_t ldarx = (31U << 26U) | (3U << 21U) |
+            (4U << 16U) | (5U << 11U) | (84U << 1U);
+        const std::uint32_t stdcx = (31U << 26U) | (3U << 21U) |
+            (4U << 16U) | (5U << 11U) | (214U << 1U) | 1U;
+        if (!cpu.Write32(0U, ldarx) || !cpu.Write32(4U, stdcx) ||
+            cpu.Step() != spx3::ppu::StepResult::Executed ||
+            state.gpr[3] != original || !state.reservationValid ||
+            state.reservationSize != 8U || state.reservationAddress != 0x20U)
+            SPX3_TEST_FAIL();
+        state.gpr[3] = 0xA1A2A3A4A5A6A7A8ULL;
+        if (cpu.Step() != spx3::ppu::StepResult::Executed ||
+            state.reservationValid || state.reservationSize != 0U ||
+            ((state.cr >> 28U) & 0x2U) == 0U)
+            SPX3_TEST_FAIL();
+        std::uint64_t stored = 0U;
+        if (!cpu.Read64(0x20U, stored) || stored != state.gpr[3])
+            SPX3_TEST_FAIL();
+    }
+
+    // An intervening overlapping write invalidates LDARX; STDCX. then fails
+    // without changing guest memory and reports CR0[EQ] = 0.
+    {
+        spx3::ppu::Interpreter cpu(128U);
+        auto& state = cpu.state();
+        state.gpr[4] = 0x20U;
+        state.gpr[5] = 0U;
+        const std::uint32_t ldarx = (31U << 26U) | (3U << 21U) |
+            (4U << 16U) | (5U << 11U) | (84U << 1U);
+        const std::uint32_t stdcx = (31U << 26U) | (3U << 21U) |
+            (4U << 16U) | (5U << 11U) | (214U << 1U) | 1U;
+        if (!cpu.Write64(0x20U, 0x0102030405060708ULL) ||
+            !cpu.Write32(0U, ldarx) || !cpu.Write32(4U, stdcx) ||
+            cpu.Step() != spx3::ppu::StepResult::Executed ||
+            !state.reservationValid || !cpu.Write8(0x27U, 0xFFU) ||
+            state.reservationValid)
+            SPX3_TEST_FAIL();
+        state.gpr[3] = 0xFFEEDDCCBBAA0099ULL;
+        if (cpu.Step() != spx3::ppu::StepResult::Executed ||
+            ((state.cr >> 28U) & 0x2U) != 0U)
+            SPX3_TEST_FAIL();
+        std::uint64_t after = 0U;
+        if (!cpu.Read64(0x20U, after) || after != 0x01020304050607FFULL)
+            SPX3_TEST_FAIL();
+    }
+
+    // Conditional stores require natural alignment and raise the alignment
+    // exception rather than silently reporting a failed reservation.
+    {
+        spx3::ppu::Interpreter cpu(128U);
+        auto& state = cpu.state();
+        state.pc = 0U;
+        state.gpr[4] = 0x24U;
+        state.gpr[5] = 0U;
+        state.reservationValid = true;
+        state.reservationAddress = 0x20U;
+        state.reservationSize = 8U;
+        const std::uint32_t stdcx = (31U << 26U) | (3U << 21U) |
+            (4U << 16U) | (5U << 11U) | (214U << 1U) | 1U;
+        if (!cpu.Write32(0U, stdcx) ||
+            cpu.Step() != spx3::ppu::StepResult::Exception ||
+            state.exception_vector != 0x600U || state.dar != 0x24U ||
+            state.reservationValid || state.reservationSize != 0U)
+            SPX3_TEST_FAIL();
+    }
+
     // Instruction-fetch faults are ISI (0x400), not data-storage (0x300).
     // They must not overwrite DAR/DSISR, which belong to data accesses.
     {
