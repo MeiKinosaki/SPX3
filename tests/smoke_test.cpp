@@ -273,6 +273,35 @@ int main() {
         }
     }
 
+    // Cache maintenance/prefetch operations are coherent no-ops while the
+    // interpreter has no distinct guest cache; they must not alter registers.
+    {
+        const std::uint32_t cacheOps[] = {
+            54U, 86U, 246U, 278U, 982U // dcbst, dcbf, dcbtst, dcbt, icbi
+        };
+        for (const unsigned xo : cacheOps) {
+            spx3::ppu::Interpreter cpu(64U);
+            auto& state = cpu.state();
+            state.gpr[1] = 0x20U;
+            state.gpr[2] = 0x08U;
+            state.gpr[3] = 0xCAFEBABE12345678ULL;
+            state.cr = 0xA5A55A5AU;
+            const std::uint32_t instruction = (31U << 26U) | (1U << 16U) |
+                                              (2U << 11U) | (xo << 1U);
+            if (!cpu.Write32(0U, instruction) ||
+                !cpu.Write32(0x20U, 0x11223344U) ||
+                cpu.Step() != spx3::ppu::StepResult::Executed ||
+                state.pc != 4U || state.gpr[1] != 0x20U ||
+                state.gpr[2] != 0x08U ||
+                state.gpr[3] != 0xCAFEBABE12345678ULL ||
+                state.cr != 0xA5A55A5AU)
+                SPX3_TEST_FAIL();
+            std::uint32_t memoryValue = 0U;
+            if (!cpu.Read32(0x20U, memoryValue) || memoryValue != 0x11223344U)
+                SPX3_TEST_FAIL();
+        }
+    }
+
     // DCBZ commits a complete 128-byte cache line as one write transaction.
     {
         spx3::ppu::Interpreter cpu(256U);
