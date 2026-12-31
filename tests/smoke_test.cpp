@@ -231,6 +231,44 @@ int main() {
             SPX3_TEST_FAIL();
     }
 
+    // Guest accesses may span adjacent regions when each byte is permitted;
+    // crossing into a protected region must still fail atomically.
+    {
+        spx3::memory::AddressSpace guest({
+            {0U, 0x1000U, true, true},
+            {0x1000U, 0x1000U, true, true}
+        });
+        const std::uint8_t payload[4] = {0x12U, 0x34U, 0x56U, 0x78U};
+        std::uint8_t restored[4]{};
+        if (!guest.Write(0x0FFEU, payload, sizeof(payload)) ||
+            !guest.Read(0x0FFEU, restored, sizeof(restored)) ||
+            !std::equal(std::begin(payload), std::end(payload), std::begin(restored)))
+            SPX3_TEST_FAIL();
+    }
+    {
+        spx3::memory::AddressSpace guest({
+            {0U, 0x1000U, true, true},
+            {0x1000U, 0x1000U, false, true}
+        });
+        const std::uint8_t payload[4] = {1U, 2U, 3U, 4U};
+        std::uint8_t restored[4]{};
+        if (guest.Read(0x0FFEU, restored, sizeof(restored)) ||
+            !guest.Write(0x0FFEU, payload, sizeof(payload)))
+            SPX3_TEST_FAIL();
+    }
+    {
+        spx3::memory::AddressSpace guest({
+            {0U, 0x1000U, true, true},
+            {0x1000U, 0x1000U, true, false}
+        });
+        const std::uint8_t payload[4] = {0xAAU, 0xBBU, 0xCCU, 0xDDU};
+        if (guest.Write(0x0FFEU, payload, sizeof(payload))) SPX3_TEST_FAIL();
+        std::uint8_t firstRegion[2]{};
+        if (!guest.Read(0x0FFEU, firstRegion, sizeof(firstRegion)) ||
+            firstRegion[0] != 0U || firstRegion[1] != 0U)
+            SPX3_TEST_FAIL();
+    }
+
     // PPU data accesses must honor guest-region read/write permissions and
     // report the effective address plus the correct DSI syndrome.
     {
