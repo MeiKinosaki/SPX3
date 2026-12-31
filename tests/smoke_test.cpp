@@ -1604,6 +1604,36 @@ int main() {
             SPX3_TEST_FAIL();
     }
 
+    // Non-update indexed lwzx/stwx faults must report the effective
+    // address without modifying the destination/source registers.
+    {
+        spx3::ppu::Interpreter cpu(256);
+        constexpr unsigned ra = 1U, rb = 2U, rt = 3U;
+        cpu.state().gpr[ra] = 0x2000U;
+        cpu.state().gpr[rb] = 8U;
+        cpu.state().gpr[rt] = 0x13579BDFU;
+        const std::uint32_t lwzx = (31U << 26U) | (rt << 21U) |
+                                   (ra << 16U) | (rb << 11U) | (23U << 1U);
+        if (!cpu.Write32(0U, lwzx) ||
+            cpu.Step() != spx3::ppu::StepResult::Exception ||
+            cpu.state().dar != 0x2008U ||
+            cpu.state().dsisr != 0x40000000U ||
+            cpu.state().gpr[rt] != 0x13579BDFU)
+            SPX3_TEST_FAIL();
+
+        cpu.state().pc = 4U;
+        cpu.state().msr = 0U;
+        const std::uint32_t stwx = (31U << 26U) | (rt << 21U) |
+                                   (ra << 16U) | (rb << 11U) | (151U << 1U);
+        if (!cpu.Write32(4U, stwx) ||
+            cpu.Step() != spx3::ppu::StepResult::Exception ||
+            cpu.state().dar != 0x2008U ||
+            cpu.state().dsisr != 0x42000000U ||
+            cpu.state().gpr[ra] != 0x2000U ||
+            cpu.state().gpr[rt] != 0x13579BDFU)
+            SPX3_TEST_FAIL();
+    }
+
     // Successful indexed update operations publish the effective address.
     {
         spx3::ppu::Interpreter cpu(256);
