@@ -183,6 +183,54 @@ int main() {
             SPX3_TEST_FAIL();
     }
 
+    // PPU 32-bit reservation sequence: LWARX sign-extends the loaded word,
+    // and STWCX. stores only while the matching four-byte reservation survives.
+    {
+        spx3::ppu::Interpreter cpu(128U);
+        auto& state = cpu.state();
+        state.gpr[4] = 0x20U;
+        state.gpr[5] = 0U;
+        const std::uint32_t original = 0x89ABCDEFU;
+        if (!cpu.Write32(0x20U, original)) SPX3_TEST_FAIL();
+        const std::uint32_t lwarx = (31U << 26U) | (3U << 21U) |
+            (4U << 16U) | (5U << 11U) | (20U << 1U);
+        const std::uint32_t stwcx = (31U << 26U) | (3U << 21U) |
+            (4U << 16U) | (5U << 11U) | (150U << 1U) | 1U;
+        if (!cpu.Write32(0U, lwarx) || !cpu.Write32(4U, stwcx) ||
+            cpu.Step() != spx3::ppu::StepResult::Executed ||
+            state.gpr[3] != 0xFFFFFFFF89ABCDEFULL || !state.reservationValid ||
+            state.reservationSize != 4U || state.reservationAddress != 0x20U)
+            SPX3_TEST_FAIL();
+        state.gpr[3] = 0x12345678U;
+        if (cpu.Step() != spx3::ppu::StepResult::Executed ||
+            state.reservationValid || state.reservationSize != 0U ||
+            ((state.cr >> 28U) & 0x2U) == 0U)
+            SPX3_TEST_FAIL();
+        std::uint32_t stored = 0U;
+        if (!cpu.Read32(0x20U, stored) || stored != 0x12345678U)
+            SPX3_TEST_FAIL();
+    }
+
+    // A 64-bit reservation cannot authorize a 32-bit conditional store.
+    {
+        spx3::ppu::Interpreter cpu(128U);
+        auto& state = cpu.state();
+        state.gpr[4] = 0x20U;
+        state.gpr[5] = 0U;
+        state.reservationValid = true;
+        state.reservationAddress = 0x20U;
+        state.reservationSize = 8U;
+        const std::uint32_t stwcx = (31U << 26U) | (3U << 21U) |
+            (4U << 16U) | (5U << 11U) | (150U << 1U) | 1U;
+        if (!cpu.Write32(0U, stwcx) ||
+            cpu.Step() != spx3::ppu::StepResult::Executed ||
+            state.reservationValid || ((state.cr >> 28U) & 0x2U) != 0U)
+            SPX3_TEST_FAIL();
+        std::uint32_t unchanged = 1U;
+        if (!cpu.Read32(0x20U, unchanged) || unchanged != 0U)
+            SPX3_TEST_FAIL();
+    }
+
     // Conditional stores require natural alignment and raise the alignment
     // exception rather than silently reporting a failed reservation.
     {
