@@ -90,6 +90,20 @@ int main() {
         if (guest.CommitRanges(tooManyPages, committed) ||
             guest.CommittedBytes() != 0U || !committed.empty())
             SPX3_TEST_FAIL();
+        // Preflight must reject ranges CommitRanges cannot commit because
+        // they are unmapped or lack write permission.
+        const spx3::memory::AddressSpace accessGuest({
+            {0x4000ULL, 0x1000ULL, true, false},
+            {0x5000ULL, 0x1000ULL, true, true}
+        });
+        const std::vector<std::pair<std::uint64_t, std::uint64_t>> readOnlyRange{{0x4000U, 16U}};
+        const std::vector<std::pair<std::uint64_t, std::uint64_t>> unmappedRange{{0x6000U, 16U}};
+        const std::vector<std::pair<std::uint64_t, std::uint64_t>> writableRange{{0x5000U, 16U}};
+        if (accessGuest.CanCommitRanges(readOnlyRange) ||
+            accessGuest.CanCommitRanges(unmappedRange) ||
+            !accessGuest.CanCommitRanges(writableRange))
+            SPX3_TEST_FAIL();
+
         const std::uint8_t original = 0xA5U;
         if (!guest.Write(0x1000U, &original, 1U)) SPX3_TEST_FAIL();
         const auto priorPageCount = guest.CommittedPageCount();
