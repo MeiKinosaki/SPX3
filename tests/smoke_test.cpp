@@ -423,7 +423,7 @@ int main() {
 
     // DCBZ commits a complete 128-byte cache line as one write transaction.
     {
-        spx3::ppu::Interpreter cpu(256U);
+        spx3::ppu::Interpreter cpu(512U);
         auto& state = cpu.state();
         const std::uint32_t dcbz = (31U << 26U) | (1U << 16U) |
                                    (2U << 11U) | (1014U << 1U);
