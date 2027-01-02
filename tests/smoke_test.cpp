@@ -1941,9 +1941,11 @@ int main() {
         constexpr std::uint32_t sentinel = 0xDEADBEEFU;
         if (!guest.Write32(0x1FFCU, sentinel)) SPX3_TEST_FAIL();
         cpu.state().pc = 0x1000U;
+        cpu.state().gpr[1] = 0x1000U;
         cpu.state().gpr[30] = 0x11223344U;
         cpu.state().gpr[31] = 0x55667788U;
-        const std::uint32_t stmw = (47U << 26U) | (30U << 21U) | 0x0FFCU;
+        const std::uint32_t stmw = (47U << 26U) | (30U << 21U) |
+                                   (1U << 16U) | 0x0FFCU;
         if (!guest.Write32(0x1000U, stmw) ||
             cpu.Step() != spx3::ppu::StepResult::Exception)
             SPX3_TEST_FAIL();
