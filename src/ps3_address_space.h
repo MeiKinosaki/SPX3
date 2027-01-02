@@ -142,7 +142,9 @@ public:
   try {
    for (const auto& range : ranges) {
     const auto base = range.first, size = range.second;
-    if (!size || size > UINT64_MAX - base) return false;
+    if (!size || size > UINT64_MAX - base ||
+        size > static_cast<std::uint64_t>(std::numeric_limits<std::size_t>::max()) ||
+        !IsMapped(base, static_cast<std::size_t>(size), Access::Write)) return false;
     const auto first = base / kPageSize;
     const auto last = (base + size - 1U) / kPageSize;
     if (last - first > maxPages_) return false;
