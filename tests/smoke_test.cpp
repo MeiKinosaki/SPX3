@@ -466,7 +466,7 @@ int main() {
     // modifying general-purpose or condition registers in the interpreter model.
     {
         const std::uint32_t barriers[] = {
-            (31U << 26U) | (150U << 1U), // isync
+            (19U << 26U) | (150U << 1U), // isync
             (31U << 26U) | (598U << 1U), // sync / lwsync encoding class
             (31U << 26U) | (854U << 1U)  // eieio
         };
