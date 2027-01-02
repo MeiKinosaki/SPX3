@@ -2287,7 +2287,11 @@ int main() {
             !guest.Read(0x200B, &storedByte, 1) || storedByte != 0xD4U) SPX3_TEST_FAIL();
         (void)storedHalf;
         cpu.state().pc = 0x10000000ULL;
-        if (cpu.Step() != spx3::ppu::StepResult::Exception || cpu.state().dar != 0x10000000ULL) SPX3_TEST_FAIL();
+        cpu.state().dar = 0xBEEFU;
+        if (cpu.Step() != spx3::ppu::StepResult::Exception ||
+            cpu.state().exception_vector != 0x400U ||
+            cpu.state().dar != 0xBEEFU ||
+            cpu.state().srr0 != 0x10000000ULL) SPX3_TEST_FAIL();
     }
 
     // Shared-memory LHA/LHAU sign extension and update semantics.
